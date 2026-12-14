@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from count_eggs import detect_eggs
-from recognize_chickens import References, background_mask
+from recognize_chickens import References, background_mask, wall_background
 from ha_service import egg_tracker
 from ha_service.nest import NestState, valid_state
 from ha_service.options import AppError
@@ -456,6 +456,43 @@ class NestTrackerTests(TrackerImages, unittest.TestCase):
 
 
 class RealCropTests(unittest.TestCase):
+    def test_wall_memory_clears_and_only_real_shell_counts(self):
+        root = Path(__file__).parent / 'fixtures' / 'egg_tracking'
+
+        def crop(name):
+            return cv2.imread(str(root / (name + '.png')), cv2.IMREAD_GRAYSCALE)
+
+        refs = [crop(name) for name in ('wall_a', 'wall_b', 'wall_c')]
+        smooth = np.mean([egg_tracker.statistics(image, 8) for image in refs], axis=0) > .5
+        background = wall_background(smooth, np.mean(refs, axis=0))
+        empty = crop('wall_straw')
+        self.assertEqual(detect_eggs(empty, size=empty.shape[::-1], background=background), [])
+        # Simulate a pre-existing false fit. Straw breaks the smooth strip,
+        # so the geometry-only fallback cannot clear it on this view.
+        old = {'ellipse': ((54., 150.), (30., 56.), 0.)}
+        memory = None
+        for unused in range(3):
+            memory, count = egg_tracker.advance(memory, empty, [old])
+        self.assertEqual(count, 1)
+        memory['tracks'][0]['counted'] = True
+        corrections = []
+        for expected in (1, 1, 0):
+            memory, count = egg_tracker.advance(memory, empty, [], background=background,
+                                                corrections=corrections)
+            self.assertEqual(count, expected)
+        self.assertEqual(len(corrections), 1)
+
+        # The wider crop includes the same wall and the newly visible shell.
+        image = crop('wall_and_shell')
+        model = np.full(image.shape, -1, np.int16)
+        model[:, -background.shape[1]:] = background
+        detections = detect_eggs(image, size=image.shape[::-1], background=model)
+        self.assertEqual(len(detections), 1)
+        self.assertLess(detections[0]['ellipse'][0][0], image.shape[1] - background.shape[1])
+        for unused in range(3):
+            memory, count = egg_tracker.advance(memory, image, detections, background=model)
+        self.assertEqual(count, 1)
+
     def test_real_straw_crossing_retains_one_egg_until_actual_removal(self):
         root = Path(__file__).parent / 'fixtures' / 'egg_tracking'
         images = {name: cv2.imread(str(root / (name + '.png')), 0)

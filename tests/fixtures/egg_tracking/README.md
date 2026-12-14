@@ -1,9 +1,13 @@
 # Egg tracking fixtures
 
-Three small grayscale crops retained with the owner's standing permission:
-clear shell, shell crossed by straw, and bedding after removal. They share a
-coordinate system at the detector's measurement scale. No timestamps, camera
+Small grayscale crops retained with the owner's standing permission, at the
+detector's measurement scale. No timestamps, camera
 overlay, hen identities, or deployment configuration are included.
+
+- `clear_shell`, `straw_crossing`, `removed_shell`: one area before and after pickup.
+- `wall_a`, `wall_b`, `wall_c`: three eggless views for estimating the wall in the test.
+- `wall_straw`: a separate eggless view with straw crossing the wall.
+- `wall_and_shell`: a wider view with one egg and the same wall at the right edge.
 
 These are regression inputs, not recognition references or a training dataset.
 Only strict ellipse detections may acquire eggs; straw fragments may retain an
