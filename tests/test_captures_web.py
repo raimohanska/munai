@@ -110,6 +110,22 @@ class CapturesGalleryTests(unittest.TestCase):
         self.assertNotIn(b'Full-size photo', page)
         self.assertNotIn(b'src="/', page)
 
+    def test_page_only_reads_visible_batch_of_predictions(self):
+        for second in range(37):
+            self.photo('empty/20000101T1200{:02d}_000000Z.jpg'.format(second))
+        with patch('ha_service.captures_web.prediction', return_value=None) as prediction:
+            status, first, _ = self.request('/captures')
+            self.assertEqual(status, 200)
+            self.assertEqual(prediction.call_count, 36)
+            self.assertIn(b'?date=2000-01-01&amp;page=2', first)
+            self.assertNotIn(b'120000_000000Z.jpg', first)
+            self.assertNotIn(b'src="captures/', first)
+            status, last, _ = self.request('/captures?date=2000-01-01&page=2')
+            self.assertEqual(status, 200)
+            self.assertEqual(prediction.call_count, 37)
+            self.assertIn(b'120000_000000Z.jpg', last)
+            self.assertIn(b'?date=2000-01-01&amp;page=1', last)
+
     def test_original_photo_and_cleanup_404(self):
         relative = 'unknown/20000101T120000_000000Z.jpg'
         path = self.photo(relative)

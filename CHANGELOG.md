@@ -9,6 +9,10 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.69
+
+- Limit Captures to 36 photos per page and request images as they enter the viewport.
+
 ## 0.1.68
 
 - Track repeatedly visible shell fragments in disturbed bedding so their confirmed disappearance can register a pickup.

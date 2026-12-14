@@ -70,7 +70,8 @@
     get('new-field').hidden = true; get('new').value = '';
     get('reference').checked = false; get('reference').disabled = true;
     source = button.dataset.reviewSource;
-    get('image').src = button.parentElement.querySelector('img').src;
+    const photo = button.parentElement.querySelector('img');
+    get('image').src = photo.src || photo.closest('a').href;
     get('filename').textContent = source.split('/').pop();
     message.textContent = 'Loading review…';
     get('save').disabled = true;
@@ -140,12 +141,22 @@
   get('undo').addEventListener('click', () => submit('undo'));
   get('close').addEventListener('click', () => { if (!busy) { ++sequence; dialog.close(); } });
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); else ++sequence; });
+  // Native lazy loading may fetch several screens ahead. Only expose the
+  // original JPEG to the image loader once its reserved space is visible.
+  const captures = document.querySelectorAll('img[data-capture]');
+  const show = image => { image.src = image.closest('a').href; };
+  if (!('IntersectionObserver' in window)) {
+    captures.forEach(show);
+    return;
+  }
   // Fetch status only for visible photos, so long galleries do not read every
   // stored image on page load. The same hash shares decisions across both pages.
   const observer = new IntersectionObserver(entries => entries.forEach(entry => {
     if (!entry.isIntersecting) return;
     observer.unobserve(entry.target);
-    load(entry.target, true).catch(() => {});
+    if (entry.target.matches('img[data-capture]')) show(entry.target);
+    else load(entry.target, true).catch(() => {});
   }));
+  captures.forEach(image => observer.observe(image));
   document.querySelectorAll('[data-review-source]').forEach(button => observer.observe(button));
 }());

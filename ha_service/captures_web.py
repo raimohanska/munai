@@ -9,6 +9,8 @@ from .web_layout import start, end
 from .review_web import button, dialog
 from .web_time import local_time, time_html
 
+PAGE_SIZE = 36
+
 
 def inventory(store):
     """Read bounded metadata only; caller holds the store lock."""
@@ -81,7 +83,7 @@ def prediction_layout(raw):
     return 'vertical' if 'left' in zones or 'right' in zones else 'horizontal'
 
 
-def render(store, day=None, base='', confirmations=None):
+def render(store, day=None, base='', confirmations=None, page=1):
     with store.lock:
         items = inventory(store)
         enabled = store.options['store_captures']
@@ -90,6 +92,15 @@ def render(store, day=None, base='', confirmations=None):
         day = days[-1]
     selected = sorted((item for item in items if item['day'] == day),
                       key=lambda item: (item['stamp'], item['path']), reverse=True)
+    pages = (len(selected) + PAGE_SIZE - 1) // PAGE_SIZE
+    page = min(page, max(1, pages))
+    pager = ''
+    if pages > 1:
+        link = '?date={}&amp;page='.format(escape(day))
+        pager = ('<nav class="day-navigation" aria-label="Capture pages">{}<span>{} / {}</span>{}</nav>').format(
+            '<a href="{}{}">← Newer photos</a>'.format(link, page - 1) if page > 1 else '<span></span>',
+            page, pages,
+            '<a href="{}{}">Older photos →</a>'.format(link, page + 1) if page < pages else '<span></span>')
     parts = [start('Captures', 'Captures', base, reviews=True), '<header><h1>Stored captures</h1>',
              '<p><a href="{}captures">Newest stored day</a></p>'.format(base)]
     if not enabled:
@@ -111,8 +122,8 @@ def render(store, day=None, base='', confirmations=None):
     if not selected:
         parts.append('<h2>No stored captures{}</h2>'.format(' for this day' if day else ''))
     else:
-        parts.append('<div class="photos">')
-        for item in selected:
+        parts.append(pager + '<div class="photos">')
+        for item in selected[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]:
             source = escape(base + 'captures/' + item['path'], quote=True)
             name = item['path'].rsplit('/', 1)[-1]
             raw = prediction(store, item['stamp'])
@@ -120,10 +131,10 @@ def render(store, day=None, base='', confirmations=None):
             confirm = (confirmations.button('captures/' + item['path'], raw, prediction_layout(raw))
                        if confirmations is not None and raw is not None else '')
             parts.append('<figure><h3>{5}</h3><div class="review-photo"><a href="{0}" target="_blank" rel="noopener">'
-                         '<img src="{0}" loading="lazy" alt="{1}"></a>{3}</div>'
+                         '<img data-capture width="16" height="9" loading="lazy" alt="{1}"></a>{3}</div>'
                           '<figcaption>{2}<br><code>{1}</code></figcaption>{4}</figure>'.format(
                              source, escape(name, quote=True), escape(summary),
                                button('captures/' + item['path']), confirm, time_html(item['stamp'], clock=True)))
-        parts.append('</div>')
+        parts.append('</div>' + pager)
     parts.append('</article></main>' + dialog(base) + end())
     return ''.join(parts).encode('utf-8')

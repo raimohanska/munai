@@ -162,11 +162,11 @@ or production recognition references are added.
 ## Stored captures page (0.1.15+)
 
 Select **Captures** in the MunAI sidebar to browse retained capture JPEGs.
-Each page shows a single **local day**, newest photos first, starting with the
+Each page shows up to 36 photos from a single **local day**, newest first, starting with the
 newest stored day. **Older day** and **Newer day** skip days without photos;
 `captures?date=2000-01-01` can also open a specific local date. Each image has a
-local-time heading. Photos are lazy-loaded
-and clickable for the original, behind HA Ingress. From 0.1.17, captions show a
+local-time heading. Photos load as they enter the viewport. Click a photo to open
+the original behind HA Ingress. From 0.1.17, captions show a
 compact frame-only summary plus just the filename. Results are
 matched by the exact capture timestamp; missing or invalid results are marked
 unavailable, never inferred from the folder. Split-zone states are shown separately.

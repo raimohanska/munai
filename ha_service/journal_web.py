@@ -67,6 +67,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--link); }
 #review-save { background: var(--yolk); color: #292b38; font-weight: 700; }
 .photos { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: 12px; }
 figure { margin: 0; } img { width: 100%; height: auto; border-radius: 8px; }
+img[data-capture] { display: block; aspect-ratio: 16 / 9; object-fit: contain; }
 .frame { position: relative; } .frame img { display: block; }
 .reference-remove { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px;
  border: 1px solid #fff8; border-radius: 50%; background: #222d; color: white;
@@ -300,16 +301,19 @@ class JournalHandler(BaseHTTPRequestHandler):
                                'text/javascript; charset=utf-8')
             elif parsed.path in ('/captures', '/captures/'):
                 query = parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True) if parsed.query else {}
-                if set(query) - {'date'} or len(query.get('date', [''])) != 1:
+                if set(query) - {'date', 'page'} or any(len(values) != 1 for values in query.values()):
                     raise ValueError()
                 day = query.get('date', [None])[0]
+                page = query.get('page', ['1'])[0]
+                if ('page' in query and day is None) or not re.fullmatch(r'[1-9][0-9]{0,4}', page):
+                    raise ValueError()
                 if day is not None:
                     if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', day):
                         raise ValueError()
                     datetime.strptime(day, '%Y-%m-%d')
                 base = '../' if parsed.path.endswith('/') else ''
                 data = render_captures(self.server.journal.store, day=day, base=base,
-                                       confirmations=self.server.confirmations)
+                                       confirmations=self.server.confirmations, page=int(page))
                 self.response(200, data, 'text/html; charset=utf-8')
             elif parsed.path.startswith('/captures/') and not parsed.query:
                 relative = parsed.path[len('/captures/'):]
