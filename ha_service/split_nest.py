@@ -114,7 +114,7 @@ class SplitNest:
         sync_directory(self.root)
 
     def observe_zones(self, observations, evidence=None, zone_evidence=None,
-                      egg_images=None, texture_threshold=8, observed_at=None):
+                      egg_images=None, texture_threshold=8, observed_at=None, egg_backgrounds=None):
         if set(observations) != set(self.regions):
             raise AppError('Split observation has incorrect zones.')
         self._recover_transition()
@@ -219,6 +219,7 @@ class SplitNest:
             for event in nest.observe(item['label'], eggs, frame, count_allowed=count_allowed,
                                       arrival_event=moves.get(zone),
                                       egg_image=(egg_images or {}).get(zone),
+                                      egg_background=(egg_backgrounds or {}).get(zone),
                                       egg_detections=item.get('egg_detections'),
                                       texture_threshold=texture_threshold):
                 events.append(event if ' moved to ' in event else zone.capitalize() + ': ' + event)

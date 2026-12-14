@@ -94,7 +94,30 @@ def wall_axis(ellipse, size):
     return None
 
 
-def detect_eggs(gray, texture_threshold=8, min_area=950, max_area=3500, size=(640, 360)):
+def wall_match(gray, ellipse, background, brightness=None):
+    """None means insufficient reviewed wall coverage; False means changed pixels."""
+    if background is None:
+        return None
+    (x, y), axes, angle = ellipse
+    radius = int(math.ceil(max(axes) / 2)) + 1
+    left, top = max(0, int(x) - radius), max(0, int(y) - radius)
+    region = np.s_[top:int(y) + radius + 1, left:int(x) + radius + 1]
+    expected = background[region]
+    if not expected.size or expected.max() < 0:
+        return None
+    mask = np.zeros(expected.shape, np.uint8)
+    cv2.ellipse(mask, ((x - left, y - top), tuple(a * .82 for a in axes), angle), 1, -1)
+    inside = mask != 0
+    wall = inside & (expected >= 0)
+    area = int(inside.sum())
+    if area < 50 or wall.sum() < .80 * area:
+        return None
+    if brightness is not None and abs(brightness - np.median(expected[wall])) > 15:
+        return False
+    return bool(np.count_nonzero(np.abs(gray[region][wall] - expected[wall]) <= 15) >= .75 * area)
+
+
+def detect_eggs(gray, texture_threshold=8, min_area=950, max_area=3500, size=(640, 360), background=None):
     """Find smooth, convex, egg-sized ellipses; never use nest position."""
     gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
     width, height = size
@@ -152,7 +175,8 @@ def detect_eggs(gray, texture_threshold=8, min_area=950, max_area=3500, size=(64
             if len(curved) < 5:
                 continue
             ellipse = cv2.fitEllipse(curved.reshape(-1, 1, 2))
-            if clipped and wall_axis(ellipse, size):
+            match = wall_match(gray, ellipse, background)
+            if match or (match is None and clipped and wall_axis(ellipse, size)):
                 continue
             # A short wall/corner arc can fit a plausible ellipse somewhere
             # ELSE in the image. Area ratios alone do not establish support.

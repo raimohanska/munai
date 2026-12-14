@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from count_eggs import detect_eggs
+from recognize_chickens import References, background_mask
 from ha_service import egg_tracker
 from ha_service.nest import NestState, valid_state
 from ha_service.options import AppError
@@ -37,6 +38,32 @@ class TrackerImages:
 
 
 class TrackerTests(TrackerImages, unittest.TestCase):
+    def test_reviewed_wall_rejects_matching_arc_but_keeps_changed_shell_and_reference_egg(self):
+        reference = nest([(200, 180)])
+        reference[:, -56:] = 90
+        refs = References()
+        with tempfile.TemporaryDirectory(dir='/tmp/opencode') as root:
+            folder = Path(root) / 'empty'
+            folder.mkdir()
+            for index in range(3):
+                cv2.imwrite(str(folder / ('20000101T12000%d_000000Z.jpg' % index)), reference)
+            background_mask(root, references=refs)
+        image = nest([(200, 180)])
+        cv2.ellipse(image, (612, 180), (23, 30), 15, 0, 360, 90, -1)
+        self.assertEqual(len(self.detect(image)), 2)
+        self.assertEqual(len(detect_eggs(image, background=refs.egg_background)), 1)
+        right = refs.egg_background[:, 320:]
+        self.assertFalse(detect_eggs(image[:, 320:], size=(320, 360), background=right))
+        changed = nest([(612, 180)])
+        self.assertEqual(len(detect_eggs(changed[:, 320:], size=(320, 360), background=right)), 1)
+        for frame, expected in ((image, 0), (changed, 1)):
+            view = frame[:, 320:]
+            state, count = self.advance(None, view, 3)
+            self.assertEqual(count, 1)
+            for unused in range(3):
+                state, count = egg_tracker.advance(state, view, [], background=right)
+            self.assertEqual(count, expected)
+
     def test_empty_nest_skips_texture_but_keeps_unlocated_baseline(self):
         with patch('ha_service.egg_tracker.texture') as texture:
             state, count = egg_tracker.advance(None, nest(), [], previous_count=1)

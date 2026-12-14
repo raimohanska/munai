@@ -45,7 +45,21 @@ def image_statistics(path, size=(640, 360)):
     return gray, pixels, std
 
 
-def background_mask(directory, texture_threshold=8):
+def wall_background(mask, mean):
+    """Keep only long smooth components at physical frame edges, before splitting."""
+    height, width = mask.shape
+    count, labels, stats, unused = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    walls = np.zeros(count, bool)
+    for index in range(1, count):
+        x, y, w, h, area = stats[index]
+        # A reviewed no-hen frame can contain eggs. An isolated shell, even
+        # touching a border, should not become an exclusion.
+        walls[index] = (((x == 0 or x + w == width) and h >= max(100, 3 * w)) or
+                        ((y == 0 or y + h == height) and w >= max(100, 3 * h)))
+    return np.where(walls[labels], mean, -1).astype(np.int16)
+
+
+def background_mask(directory, texture_threshold=8, references=None):
     """Exclude pixels consistently smooth in explicitly reviewed empty images.
 
     Walls/overlays must not count as feathers. Majority voting tolerates straw
@@ -56,9 +70,13 @@ def background_mask(directory, texture_threshold=8):
     if not folder.is_dir() or folder.is_symlink():
         return None
     votes = np.zeros((360, 640), np.uint32)
+    if references is not None:
+        total = np.zeros_like(votes)
     count = 0
     for path in capture_files(folder):
-        unused_gray, unused_pixels, std = image_statistics(path)
+        gray, unused_pixels, std = image_statistics(path)
+        if references is not None:
+            total += gray
         votes += (std < texture_threshold)
         count += 1
     if not count:
@@ -66,6 +84,8 @@ def background_mask(directory, texture_threshold=8):
     mask = votes > count // 2
     if np.count_nonzero(~mask) < 1000:
         raise ValueError('Empty references lack measurable background texture')
+    if references is not None and count >= 3:
+        references.egg_background = wall_background(mask, total // count)
     return mask
 
 
@@ -114,7 +134,8 @@ def measure(path, chicken_area=4500, texture_threshold=8, background_mask=None, 
 
 def load_references(directory, chicken_area=4500, texture_threshold=8):
     directory = reference_directory(directory)
-    references = References(background_mask(directory, texture_threshold))
+    references = References()
+    references.background_mask = background_mask(directory, texture_threshold, references)
     for folder in sorted(directory.iterdir()):
         if (not folder.is_dir() or folder.is_symlink() or folder.name.startswith('.')
                 or folder.name.lower() in RESERVED):

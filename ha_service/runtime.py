@@ -152,7 +152,8 @@ class Runtime:
                     raise ValueError()
                 prediction['egg_detections'] = detect_eggs(
                     gray, self.options['texture_threshold'],
-                    self.options['egg_min_area'], self.options['egg_max_area'])
+                    self.options['egg_min_area'], self.options['egg_max_area'],
+                    background=getattr(references, 'egg_background', None))
                 prediction['egg_count'] = len(prediction['egg_detections'])
             except Exception as error:
                 raise AppError('Egg detection failed; check app logs.',
@@ -275,6 +276,8 @@ class Runtime:
             raise AppError('Image exceeds 8 MiB; lower the camera resolution.')
         self.journal.flush(self.nest)
         egg_images = {}
+        background = getattr(self.references, 'egg_background', None)
+        egg_backgrounds = {}
         items = prediction.get('zones', {'whole': prediction})
         if image is not None and any('egg_detections' in item for item in items.values()):
             gray = cv2.imdecode(np.frombuffer(image, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
@@ -284,13 +287,18 @@ class Runtime:
             egg_images = {zone: (gray if zone == 'whole' else
                                 split_recognition.crop(gray, zone, self.options['box_split']))
                           for zone, item in items.items() if 'egg_detections' in item}
+            if background is not None and 'zones' in prediction:
+                egg_backgrounds = {zone: split_recognition.crop(background, zone, self.options['box_split'])
+                                   for zone in egg_images}
         events = (self.nest.observe_zones(prediction['zones'], evidence,
                                           zone_evidence=zone_evidence, egg_images=egg_images,
+                                          egg_backgrounds=egg_backgrounds,
                                           texture_threshold=self.options['texture_threshold'],
                                           observed_at=datetime.strptime(stamp, '%Y%m%dT%H%M%S_%fZ'))
                   if 'zones' in prediction else
                    self.nest.observe(prediction['label'], prediction['egg_count'], evidence,
-                                     egg_image=egg_images.get('whole'),
+                                      egg_image=egg_images.get('whole'),
+                                      egg_background=background,
                                      egg_detections=prediction.get('egg_detections'),
                                      texture_threshold=self.options['texture_threshold']))
         for event in events:

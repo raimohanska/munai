@@ -196,7 +196,7 @@ class NestState:
                 'latest_event': self.state['latest_event']}
 
     def observe(self, label, eggs, evidence=None, count_allowed=True, arrival_event=None,
-                egg_image=None, egg_detections=None, texture_threshold=8):
+                egg_image=None, egg_detections=None, texture_threshold=8, egg_background=None):
         if label != 'no_chicken' and not valid_hen(label):
             raise AppError('Invalid nest observation.')
         if label == 'no_chicken' and (not count(eggs) or (eggs is None and count_allowed)):
@@ -207,7 +207,8 @@ class NestState:
             corrections = []
             state['egg_tracking'], eggs = egg_tracker.advance(
                 state['egg_tracking'], egg_image, egg_detections, state['eggs'], texture_threshold,
-                whole_partition=self.zone in ('left', 'right', 'top', 'bottom'), corrections=corrections)
+                whole_partition=self.zone in ('left', 'right', 'top', 'bottom'), corrections=corrections,
+                background=egg_background)
             # Removing a false wall track is neither a pickup nor a replacement
             # for a real egg acquired in the same frame.
             if corrections and state['eggs'] is not None:

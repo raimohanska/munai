@@ -11,7 +11,7 @@ import math
 import cv2
 import numpy as np
 
-from count_eggs import wall_axis
+from count_eggs import wall_axis, wall_match
 
 MAX_TRACKS = 32
 CONFIRM = 3
@@ -308,7 +308,7 @@ def continuous_wall(smooth, ellipse):
 
 
 def advance(value, image, detections, previous_count=None, threshold=8, whole_partition=False,
-            corrections=None):
+            corrections=None, background=None):
     """Pure staged update; caller persists memory with nest decisions atomically."""
     value = copy.deepcopy(value) if value is not None else empty_tracker()
     if previous_count is not None and not value['tracks'] and value['next_id'] == 1:
@@ -386,7 +386,12 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
     kept = []
     for i, track in enumerate(tracks):
         wall_hits = track.pop('wall_hits', 0)
-        if statuses.get(i) == 'obstructed' and continuous_wall(smooth, track['ellipse']):
+        wall = False
+        if statuses.get(i) == 'obstructed' and i not in matched:
+            wall = wall_match(image, track['ellipse'], background, track['brightness'])
+            if wall is None:
+                wall = continuous_wall(smooth, track['ellipse'])
+        if wall:
             if wall_hits + 1 >= CONFIRM:
                 if corrections is not None and track['counted']:
                     corrections.append(track['id'])

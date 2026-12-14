@@ -129,6 +129,11 @@ Tracking follows four rules:
    not removal evidence on its own. From 0.1.70, a narrow clipped fit parallel
    to an edge is rejected. An old track with that shape is corrected without a
    collection event after three clear views show a smooth strip past both tips.
+   From 0.1.71, with at least three reviewed full-frame `empty/` images, HA
+   also checks for long smooth walls touching the frame edge before splitting.
+   It rejects candidates matching the wall's appearance and corrects remembered
+   wall tracks after three clear matches. An isolated egg in reviewed images
+   does not define a wall. Distinct shells can still count at the border.
 4. Never inspect eggs in a hen-occupied or obscured region, or with an occupied
    divider. Center remains presence-only. Failures, hidden regions and restarts
    break acquisition/removal streaks without losing confirmed egg memory.
@@ -576,8 +581,8 @@ The default output is a new, ignored `reports/eggs-<UTC timestamp>/` directory:
 
 Reviewed `empty/` images in the current reference folder are required; use
 `--references PATH` for a different reference root. Their background mask is used
-only by the existing hen-presence heuristic. Egg detection itself does not use
-that mask: an egg visible in an empty reference must not be masked away.
+only by the hen-presence heuristic in this offline tool. The HA app additionally
+compares egg candidates with reviewed wall features as described above.
 
 Hen presence uses the same check in recognition, pre-sorting, offline egg counting,
 and HA. A region must first meet `chicken_area`, then contain either an unclosed

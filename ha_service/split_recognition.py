@@ -29,7 +29,7 @@ def crop(image, zone, split):
     return image[y1:y2, x1:x2]
 
 
-def calibration(root, options):
+def calibration(root, options, references=None):
     empties = capture_files(Path(root) / 'empty') if (Path(root) / 'empty').is_dir() else []
     ratios = []
     for path in empties:
@@ -39,7 +39,7 @@ def calibration(root, options):
         ratios.append(image.shape[1] / float(image.shape[0]))
     if ratios and any(abs(r / ratios[0] - 1) > 0.02 for r in ratios):
         raise AppError('Split empty calibration must contain full frames with matching aspect ratios, not half crops.')
-    full = background_mask(root, options['texture_threshold'])
+    full = background_mask(root, options['texture_threshold'], references)
     if full is None:
         raise AppError('Split mode requires reviewed full-frame empty references.')
     split = options['box_split']
@@ -76,8 +76,8 @@ def validate_empty(path):
 
 
 def load(root, options):
-    full, common = calibration(root, options)
-    refs = References(common)
+    refs = References()
+    full, refs.background_mask = calibration(root, options, refs)
     refs.full_background_mask = full
     # Compare the same area-averaged pixels as live image_statistics(), not
     # linearly sampled straw texture (which aliases when shrinking a full frame).
@@ -109,7 +109,7 @@ def load(root, options):
         for path in capture_files(folder):
             validate_half(path, root, options['box_split'])
             result = measure(path, options['chicken_area'], options['texture_threshold'],
-                             common, measurement_size(options['box_split']), describe=describe,
+                             refs.background_mask, measurement_size(options['box_split']), describe=describe,
                              feather_detector=refs.feather_detector)
             if result['features'] is None:
                 raise AppError('Split reference has insufficient measurable plumage; review the half-frame crop.')
@@ -256,12 +256,14 @@ def predict(path, references, options):
     # for presence, never an additional egg-counting region.
     center = zones['center']
     if not center['obscured'] and center['label'] == 'no_chicken':
+        background = getattr(references, 'egg_background', None)
         for zone in sides:
             if zones[zone]['obscured'] or zones[zone]['label'] != 'no_chicken':
                 continue
             zones[zone]['egg_detections'] = detect_eggs(
                 crop(frame, zone, split), options['texture_threshold'], options['egg_min_area'],
-                options['egg_max_area'], size=measurement_size(split))
+                options['egg_max_area'], size=measurement_size(split),
+                background=crop(background, zone, split) if background is not None else None)
             zones[zone]['egg_count'] = len(zones[zone]['egg_detections'])
     labels = {item['label'] for item in zones.values() if item['label'] != 'no_chicken'}
     label = next(iter(labels)) if len(labels) == 1 else 'unknown' if labels else 'no_chicken'
