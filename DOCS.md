@@ -171,7 +171,7 @@ or production recognition references are added.
 ## Stored captures page (0.1.15+)
 
 Select **Captures** in the MunAI sidebar to browse retained capture JPEGs.
-Each page shows up to 36 photos from a single **local day**, newest first, starting with the
+Each page lists all photos from one **local day**, newest first, starting with the
 newest stored day. **Older day** and **Newer day** skip days without photos;
 `captures?date=2000-01-01` can also open a specific local date. Each image has a
 local-time heading. Photos load as they enter the viewport. Click a photo to open

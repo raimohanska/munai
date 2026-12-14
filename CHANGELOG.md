@@ -9,6 +9,10 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.72
+
+- Show a full day of Captures in one scrollable grid. Load photos as their placeholders enter view.
+
 ## 0.1.71
 
 - Compare egg candidates and remembered tracks with persistent wall features in reviewed empty references. Keep distinct shells near the same wall.
