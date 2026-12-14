@@ -204,9 +204,15 @@ class NestState:
         state = self._dated_state()
         state.update(version=6, egg_tracking=state.get('egg_tracking'))
         if label == 'no_chicken' and count_allowed and egg_image is not None and egg_detections is not None:
+            corrections = []
             state['egg_tracking'], eggs = egg_tracker.advance(
                 state['egg_tracking'], egg_image, egg_detections, state['eggs'], texture_threshold,
-                whole_partition=self.zone in ('left', 'right', 'top', 'bottom'))
+                whole_partition=self.zone in ('left', 'right', 'top', 'bottom'), corrections=corrections)
+            # Removing a false wall track is neither a pickup nor a replacement
+            # for a real egg acquired in the same frame.
+            if corrections and state['eggs'] is not None:
+                state['eggs'] = max(0, state['eggs'] - len(corrections))
+                state['egg_high_water'] = state['eggs']
         elif state['egg_tracking'] is not None:
             state['egg_tracking'] = egg_tracker.pause(state['egg_tracking'])
             # A count-only caller cannot prove a remembered egg was removed.
@@ -304,13 +310,19 @@ class NestState:
             # attributable visit. First-observed eggs have no known identity.
             if increase > 0:
                 identity = laying_hen or 'unknown'
+                # A handoff can invalidate the identity baseline without
+                # invalidating spatial evidence of an additional egg.
+                if (tracking is not None and laying_hen is None and state['pending_hen'] is not None
+                        and state['eggs'] is not None):
+                    events.append('Unknown laid an Egg')
                 counts = state['daily_eggs']['counts']
                 counts[identity] = counts.get(identity, 0) + increase
             for track in new_tracks:
                 track['counted'] = True
             if tracking is not None and tracking.get('baseline_pending'):
                 tracking['baseline_pending'] = False
-            if eggs == 0 and state['eggs'] is not None and state['eggs'] > 0:
+            collected = eggs == 0 and state['eggs'] is not None and state['eggs'] > 0
+            if collected:
                 n = state['eggs']
                 events.append('{} {} collected'.format(n, 'egg' if n == 1 else 'eggs'))
             state['eggs'] = eggs
@@ -318,7 +330,7 @@ class NestState:
                                        max(eggs, state['egg_high_water'] or 0))
             if state['pending_hen'] is not None:
                 state['pending_settled'] = True
-            if eggs == 0 and self.state['eggs'] not in (None, 0):
+            if collected:
                 # Collection ends the attribution window. Already-empty frames
                 # after a visit do not: they may simply have missed the new egg.
                 state['egg_high_water'] = 0

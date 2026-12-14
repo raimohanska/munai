@@ -277,6 +277,37 @@ class NestTrackerTests(TrackerImages, unittest.TestCase):
         self.assertTrue(valid_state(self.state.state))
         return events
 
+    def test_wall_correction_and_new_egg_after_handoff(self):
+        image = nest()
+        image[:, -28:] = 90
+        # Seed the kind of clipped fit accepted before the wall check.
+        old = [{'ellipse': ((630., 180.), (30., 56.), 0.)}]
+        self.shots(image, detections=old)
+        self.assertEqual(self.state.state['eggs'], 1)
+        self.assertEqual(self.shots(image, 2), [])
+        self.assertEqual(self.state.state['eggs'], 1)
+        for hen in ('hen_a', 'hen_b'):
+            for unused in range(3):
+                self.state.observe(hen, None)
+        image[100:260, 100:260] = nest([(180, 180)])[100:260, 100:260]
+        self.assertEqual(self.shots(image, 2), [])
+        self.assertEqual(len(self.state.state['egg_tracking']['tracks']), 2)
+        self.assertEqual(self.shots(image, 3), ['Hen_b left', 'Unknown laid an Egg'])
+        self.assertEqual(self.state.state['eggs'], 1)
+        self.assertEqual(self.shots(image), [])
+        self.assertEqual(self.state.daily_snapshot()['counts'], {'unknown': 2, 'hen_a': 0, 'hen_b': 0})
+
+    def test_edge_shell_without_wall_continuation_is_retained(self):
+        image = nest()
+        cv2.ellipse(image, (630, 180), (15, 28), 0, 0, 360, 140, -1)
+        old = [{'ellipse': ((630., 180.), (30., 56.), 0.)}]
+        self.shots(image, detections=old)
+        self.assertEqual(self.shots(image, detections=[]), [])
+        self.assertEqual(self.state.state['eggs'], 1)
+        image[:, -28:] = 140
+        self.assertEqual(self.shots(image), [])
+        self.assertEqual(self.state.state['eggs'], 0)
+
     def test_obstruction_rebound_does_not_recount_egg_and_real_collection_does(self):
         self.shots(nest())
         for unused in range(3):

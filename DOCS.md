@@ -126,7 +126,9 @@ Tracking follows four rules:
    three clear observations of almost entirely textured replacement bedding in
    the remembered shell interior, followed by the usual three-frame count
    confirmation before a collection event. A zero from the outline detector is
-   not removal evidence on its own.
+   not removal evidence on its own. From 0.1.70, a narrow clipped fit parallel
+   to an edge is rejected. An old track with that shape is corrected without a
+   collection event after three clear views show a smooth strip past both tips.
 4. Never inspect eggs in a hen-occupied or obscured region, or with an occupied
    divider. Center remains presence-only. Failures, hidden regions and restarts
    break acquisition/removal streaks without losing confirmed egg memory.
@@ -135,6 +137,8 @@ With a valid before-visit baseline and a new egg visible in every clear frame
 after departure, a laying event takes five observations: the track is acquired
 on frame three, the count settles over frames three through five, and departure
 is confirmed on frame five. Interruptions can make this take longer.
+If a hen change invalidates attribution, a confirmed increase in tracked eggs
+after the visit is journaled as **Unknown laid an Egg**.
 
 Memory (up to 32 tracks per egg-counting region) is committed in the same atomic
 nest state/split transaction as events and daily totals. New result JSON includes

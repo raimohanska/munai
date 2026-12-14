@@ -81,6 +81,19 @@ def split_region(mask):
             for label in range(len(centers))]
 
 
+def wall_axis(ellipse, size):
+    """Return the long axis of a narrow, clipped fit parallel to an image edge."""
+    (x, y), (minor, major), angle = ellipse  # fitEllipse returns the minor axis first
+    width, height = size
+    if minor >= .60 * major:
+        return None
+    if min(x, width - x) < minor / 2 and abs(math.sin(math.radians(angle))) < .25:
+        return 'vertical'
+    if min(y, height - y) < minor / 2 and abs(math.cos(math.radians(angle))) < .25:
+        return 'horizontal'
+    return None
+
+
 def detect_eggs(gray, texture_threshold=8, min_area=950, max_area=3500, size=(640, 360)):
     """Find smooth, convex, egg-sized ellipses; never use nest position."""
     gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
@@ -139,6 +152,8 @@ def detect_eggs(gray, texture_threshold=8, min_area=950, max_area=3500, size=(64
             if len(curved) < 5:
                 continue
             ellipse = cv2.fitEllipse(curved.reshape(-1, 1, 2))
+            if clipped and wall_axis(ellipse, size):
+                continue
             # A short wall/corner arc can fit a plausible ellipse somewhere
             # ELSE in the image. Area ratios alone do not establish support.
             # A >=70%-visible ellipse must have its center in the visible hull.

@@ -9,6 +9,11 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.70
+
+- Reject narrow wall arcs and clear remembered wall tracks after repeated smooth-edge evidence without reporting a pickup.
+- Journal new tracked eggs as Unknown when a visit ends without a safe identity baseline.
+
 ## 0.1.69
 
 - Limit Captures to 36 photos per page and request images as they enter the viewport.

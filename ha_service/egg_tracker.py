@@ -11,6 +11,8 @@ import math
 import cv2
 import numpy as np
 
+from count_eggs import wall_axis
+
 MAX_TRACKS = 32
 CONFIRM = 3
 BASELINE_SIZE = (80, 90)
@@ -42,7 +44,8 @@ def valid_tracker(value):
     ids = set()
     fields = {'id', 'ellipse', 'brightness', 'hits', 'absent', 'status', 'counted'}
     for track in value['tracks']:
-        if (not isinstance(track, dict) or not fields <= track.keys() <= fields | {'shell_profile', 'check_bedding', 'fragment'}
+        if (not isinstance(track, dict) or not fields <= track.keys() <= fields | {'shell_profile', 'check_bedding', 'fragment', 'wall_hits'}
+                or type(track.get('wall_hits', 0)) is not int or not 0 <= track.get('wall_hits', 0) < CONFIRM
                 or ('check_bedding' in track and type(track['check_bedding']) is not bool)):
             return False
         if 'fragment' in track:
@@ -81,6 +84,7 @@ def pause(value):
     value['tracks'] = [t for t in value['tracks'] if t['hits'] == CONFIRM]
     for track in value['tracks']:
         track.pop('fragment', None)
+        track.pop('wall_hits', None)
         track.update(absent=0, status='uncertain', check_bedding=True)
     return value
 
@@ -286,7 +290,25 @@ def relocated_shell(image, deviations, smooth, track, reserved, whole_partition,
     return False
 
 
-def advance(value, image, detections, previous_count=None, threshold=8, whole_partition=False):
+def continuous_wall(smooth, ellipse):
+    """A remembered edge arc is suspect only if smooth material extends past both tips."""
+    axis = wall_axis(ellipse, smooth.shape[::-1])
+    if not axis:
+        return False
+    (x, y), (minor, major), unused = ellipse
+    if axis == 'horizontal':
+        smooth, x, y = smooth.T, y, x
+    width = round(.4 * minor)
+    strip = smooth[:, :width] if x < smooth.shape[1] / 2 else smooth[:, -width:]
+    start, end = round(y - major / 2), round(y + major / 2)
+    if width < 4 or start < width or end + width > len(strip):
+        return False
+    return all(region.mean() >= .65 for region in
+               (strip[start-width:start], strip[start:end], strip[end:end+width]))
+
+
+def advance(value, image, detections, previous_count=None, threshold=8, whole_partition=False,
+            corrections=None):
     """Pure staged update; caller persists memory with nest decisions atomically."""
     value = copy.deepcopy(value) if value is not None else empty_tracker()
     if previous_count is not None and not value['tracks'] and value['next_id'] == 1:
@@ -363,6 +385,13 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
                     statuses[i] = fragment_status(image, tracks[i], reserved)
     kept = []
     for i, track in enumerate(tracks):
+        wall_hits = track.pop('wall_hits', 0)
+        if statuses.get(i) == 'obstructed' and continuous_wall(smooth, track['ellipse']):
+            if wall_hits + 1 >= CONFIRM:
+                if corrections is not None and track['counted']:
+                    corrections.append(track['id'])
+                continue
+            track['wall_hits'] = wall_hits + 1
         if i in matched:
             detection = detections[matched[i]]
             track.pop('check_bedding', None)
