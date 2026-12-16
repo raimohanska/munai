@@ -15,6 +15,8 @@ from count_eggs import wall_axis, wall_match
 
 MAX_TRACKS = 32
 CONFIRM = 3
+# Disturbed straw can delay a decision, but cannot preserve a shell forever.
+BARE_VIEWS = 10
 BASELINE_SIZE = (80, 90)
 TEXTURE_RADIUS = 3
 
@@ -44,7 +46,9 @@ def valid_tracker(value):
     ids = set()
     fields = {'id', 'ellipse', 'brightness', 'hits', 'absent', 'status', 'counted'}
     for track in value['tracks']:
-        if (not isinstance(track, dict) or not fields <= track.keys() <= fields | {'shell_profile', 'check_bedding', 'fragment', 'wall_hits'}
+        if (not isinstance(track, dict) or not fields <= track.keys() <= fields | {
+                'shell_profile', 'check_bedding', 'fragment', 'wall_hits', 'bare_views'}
+                or type(track.get('bare_views', 0)) is not int or not 0 <= track.get('bare_views', 0) < BARE_VIEWS
                 or type(track.get('wall_hits', 0)) is not int or not 0 <= track.get('wall_hits', 0) < CONFIRM
                 or ('check_bedding' in track and type(track['check_bedding']) is not bool)):
             return False
@@ -85,6 +89,7 @@ def pause(value):
     for track in value['tracks']:
         track.pop('fragment', None)
         track.pop('wall_hits', None)
+        track.pop('bare_views', None)
         track.update(absent=0, status='uncertain', check_bedding=True)
     return value
 
@@ -147,8 +152,8 @@ def probe(image, smooth, track):
     """Retain small smooth shell fragments without requiring a closed ellipse.
 
     Straw-replaced surface must be almost entirely textured to support absence.
-    Intermediate evidence is uncertainty and has no timeout. Complete burial
-    cannot always be distinguished from removal by this fixed camera.
+    A few smooth pixels amid predominantly textured bedding warrant a longer
+    check. An otherwise ambiguous surface is not evidence of removal.
     """
     mask = surface(image, track['ellipse'])
     area = int(mask.sum())
@@ -161,8 +166,11 @@ def probe(image, smooth, track):
     largest = int(stats[1:, cv2.CC_STAT_AREA].max()) if n > 1 else 0
     if largest >= max(40, area * .06) or int(shell.sum()) >= area * .14:
         return 'obstructed'
-    if float(np.count_nonzero(smooth & mask)) / area <= .04:
+    coverage = float(np.count_nonzero(smooth & mask)) / area
+    if coverage <= .04:
         return 'absent'
+    if coverage <= .12:
+        return 'sparse'
     return 'uncertain'
 
 
@@ -227,7 +235,9 @@ def fragment_status(image, track, reserved):
         if area < max(24, .01 * axes[0] * axes[1]):
             continue
         component = (labels[b:b+height, a:a+width] == i).astype(np.uint8)
-        if cv2.distanceTransform(np.pad(component, 1), cv2.DIST_L2, 5).max() < 2:
+        # A long narrow straw blade can have a large area and stay in the
+        # same place all night. Require a solid core, not just repeatability.
+        if cv2.distanceTransform(np.pad(component, 1), cv2.DIST_L2, 5).max() < 3:
             continue
         px, py = (int(round(v)) for v in centers[i] + (left, top))
         same = previous is not None and math.hypot(px-previous[0], py-previous[1]) <= 5
@@ -237,7 +247,7 @@ def fragment_status(image, track, reserved):
         track['fragment'] = [px, py, min(CONFIRM, previous[2]+1) if same else 1]
         reserved[patch] |= mask
         return 'obstructed'
-    # Only loss of a repeatedly localized fragment can override disturbed bedding.
+    # Loss of a confirmed fragment supports normal pickup confirmation.
     if previous is not None and previous[2] == CONFIRM:
         return 'absent'
     track.pop('fragment', None)
@@ -269,8 +279,10 @@ def relocated_shell(image, deviations, smooth, track, reserved, whole_partition,
         a, b, w, h, area = stats[i]
         cx, cy = centers[i] + (left, top)
         distance = math.hypot(cx - x, cy - y)
+        # A loose cluster of straw can match the brightness and area of a
+        # shell but leaves most of its bounding rectangle empty.
         if (distance <= radius and .25 * expected <= area <= 1.35 * expected
-                and max(w, h) <= 1.5 * max(axes) and area >= .35 * w * h):
+                and max(w, h) <= 1.5 * max(axes) and area >= .50 * w * h):
             candidates.append((distance, i))
     for unused, i in sorted(candidates):
         a, b, w, h, unused = stats[i]
@@ -341,7 +353,7 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
     deviations = texture(image) if unmatched else None
     smooth = deviations < threshold if deviations is not None else None
     statuses = {i: probe(image, smooth, tracks[i]) for i in unmatched}
-    missing = [i for i, status in statuses.items() if status == 'absent']
+    missing = [i for i, status in statuses.items() if status in ('absent', 'sparse')]
     distant = []
     if missing:
         for j, detection in enumerate(detections):
@@ -374,17 +386,30 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
             for detection in detections:
                 reserved |= surface(image, detection['ellipse'])
             for i, track in enumerate(tracks):
-                if i not in matched and statuses.get(i) != 'absent':
+                if i not in matched and i not in missing:
                     reserved |= surface(image, track['ellipse'])
             for i in missing:
                 if i not in matched and relocated_shell(image, deviations, smooth, tracks[i], reserved,
                                                         whole_partition, changed):
                     statuses[i] = 'obstructed'
-                elif (i not in matched and tracks[i].get('check_bedding') and
-                      bedding_disturbed(baseline, current, image.shape, tracks[i])):
+                elif i not in matched and (statuses[i] == 'sparse' or
+                        (tracks[i].get('check_bedding') and
+                         bedding_disturbed(baseline, current, image.shape, tracks[i]))):
+                    tracks[i]['check_bedding'] = True
                     statuses[i] = fragment_status(image, tracks[i], reserved)
     kept = []
     for i, track in enumerate(tracks):
+        bare_views = track.pop('bare_views', 0)
+        # A clear, textured shell location with no local or relocated shell
+        # eventually outweighs changed bedding. Do not invent a pickup time.
+        if i in missing and i not in matched and statuses[i] != 'obstructed':
+            if statuses[i] == 'sparse':
+                statuses[i] = 'uncertain'
+            if bare_views + 1 >= BARE_VIEWS:
+                if corrections is not None and track['counted']:
+                    corrections.append(track['id'])
+                continue
+            track['bare_views'] = bare_views + 1
         wall_hits = track.pop('wall_hits', 0)
         wall = False
         if statuses.get(i) == 'obstructed' and i not in matched:

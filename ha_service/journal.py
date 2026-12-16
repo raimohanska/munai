@@ -98,7 +98,7 @@ def evolve(before, after, frame, streak, egg_streak, events, count_allowed=True)
         evidence['outbox'].append({'id': frame['id'][:23] + '_' + format(index, '02x') + uuid.uuid4().hex[2:],
                                    'text': text, 'evidence': copy.deepcopy(groups)})
     if after['hen'] is not None and after['hen'] != before['hen']:
-        # A direct swap has no safe before-visit egg baseline.
+        # Tracked identity changes can retain the original visit baseline.
         baseline = evidence['baseline'] if after['baseline'] is not None else []
         if before['hen'] == 'unknown':
             baseline = evidence['visit'][0]['frames'] if evidence['visit'] else []

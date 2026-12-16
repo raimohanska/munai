@@ -9,6 +9,11 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.73
+
+- Clear stale egg memory after repeated views of bare bedding. Reject thin straw and scattered patches as evidence of a shell.
+- Credit a new tracked egg to the last confirmed hen during a continuous visit with a valid starting count.
+
 ## 0.1.72
 
 - Show a full day of Captures in one scrollable grid. Load photos as their placeholders enter view.

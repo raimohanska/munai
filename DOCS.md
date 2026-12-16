@@ -122,7 +122,11 @@ Tracking follows four rules:
    The snapshot is private to nest state and is not exported in result JSON.
    With no snapshot yet (such as immediately after upgrade), only strict
    detections can re-anchor a moved egg. Back up state before upgrading.
-   Intermediate evidence is uncertain, with no expiry timeout. Retirement needs
+   From 0.1.73, ten consecutive clear observations of predominantly textured
+   bedding without a supported shell clear stale memory even if surrounding
+   straw changed. This correction does not announce a pickup. A thin blade of
+   straw or a scattered patch is insufficient to retain a shell. Hidden views
+   and renewed shell evidence break the streak. Ordinary pickup detection needs
    three clear observations of almost entirely textured replacement bedding in
    the remembered shell interior, followed by the usual three-frame count
    confirmation before a collection event. A zero from the outline detector is
@@ -142,8 +146,11 @@ With a valid before-visit baseline and a new egg visible in every clear frame
 after departure, a laying event takes five observations: the track is acquired
 on frame three, the count settles over frames three through five, and departure
 is confirmed on frame five. Interruptions can make this take longer.
-If a hen change invalidates attribution, a confirmed increase in tracked eggs
-after the visit is journaled as **Unknown laid an Egg**.
+For a continuous visit with spatial tracking and a valid starting count, the
+last confirmed hen before departure receives credit. One competing prediction
+does not switch the confirmed identity. With no safe starting count after a
+move or lost visibility, an unattributed increase after a tracked visit is
+journaled as **Unknown laid an Egg**.
 
 Memory (up to 32 tracks per egg-counting region) is committed in the same atomic
 nest state/split transaction as events and daily totals. New result JSON includes

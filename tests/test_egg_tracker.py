@@ -121,6 +121,11 @@ class TrackerTests(TrackerImages, unittest.TestCase):
         value, count = self.advance(value, covered, 8, detections=[])
         self.assertEqual(count, 1)
         self.assertEqual(value['tracks'][0]['status'], 'uncertain')
+        # A short disturbance is reversible. Repeated bare bedding eventually
+        # clears stale memory, even without an observed pickup.
+        paused = egg_tracker.pause(value)
+        self.assertEqual(self.advance(paused, covered, 3, detections=[])[1], 1)
+        self.assertEqual(self.advance(value, covered, 2, detections=[])[1], 0)
         self.assertEqual(self.advance(value, nest(), 3)[1], 0)
 
     def test_slight_movement_reuses_id(self):
@@ -319,10 +324,10 @@ class NestTrackerTests(TrackerImages, unittest.TestCase):
         image[100:260, 100:260] = nest([(180, 180)])[100:260, 100:260]
         self.assertEqual(self.shots(image, 2), [])
         self.assertEqual(len(self.state.state['egg_tracking']['tracks']), 2)
-        self.assertEqual(self.shots(image, 3), ['Hen_b left', 'Unknown laid an Egg'])
+        self.assertEqual(self.shots(image, 3), ['Hen_b laid an Egg'])
         self.assertEqual(self.state.state['eggs'], 1)
         self.assertEqual(self.shots(image), [])
-        self.assertEqual(self.state.daily_snapshot()['counts'], {'unknown': 2, 'hen_a': 0, 'hen_b': 0})
+        self.assertEqual(self.state.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0, 'hen_b': 1})
 
     def test_edge_shell_without_wall_continuation_is_retained(self):
         image = nest()
@@ -456,6 +461,43 @@ class NestTrackerTests(TrackerImages, unittest.TestCase):
 
 
 class RealCropTests(unittest.TestCase):
+    def test_bare_straw_then_new_shell_after_identity_change_and_pickup(self):
+        root = Path(__file__).parent / 'fixtures' / 'egg_tracking'
+        with tempfile.TemporaryDirectory(dir='/tmp/opencode') as folder:
+            state = SplitNest(Path(folder), 'vertical')
+
+            def shots(label='no_chicken', crop=None, n=3, reason=None):
+                view = {'label': label, 'egg_count': None}
+                images = {}
+                if crop:
+                    image = cv2.imread(str(root / (crop + '.png')), 0)
+                    images['right'] = image
+                    detections = detect_eggs(image, size=image.shape[::-1])
+                    view.update(egg_detections=detections, egg_count=len(detections))
+                if reason:
+                    view.update(obscured=True, obscured_reason=reason)
+                zones = {'left': {'label': 'no_chicken', 'egg_count': 0}, 'right': view,
+                         'center': {'label': 'no_chicken', 'egg_count': None}}
+                events = []
+                for unused in range(n):
+                    events.extend(state.observe_zones(zones, egg_images=images))
+                return events
+
+            shots(crop='prior_shell', n=5)
+            self.assertEqual(state.snapshot()['zones']['right']['egg_count'], 1)
+            shots('unknown', n=1, reason='body_fragment')
+            shots(crop='bare_straw', n=12)
+            self.assertEqual(state.snapshot()['zones']['right']['egg_count'], 0)
+            shots('hen_a')
+            shots('hen_b', n=1)
+            shots('unknown', n=1, reason='body_fragment')
+            shots('hen_b', n=2)
+            shots('unknown', n=1, reason='body_fragment')
+            self.assertEqual(shots(crop='fresh_shell', n=5), ['Right: Hen_b laid an Egg'])
+            self.assertEqual(shots(crop='fresh_shell', n=5), [])
+            self.assertEqual(shots(crop='after_pickup', n=5), ['Right: 1 egg collected'])
+            self.assertEqual(state.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 0, 'hen_b': 1})
+
     def test_wall_memory_clears_and_only_real_shell_counts(self):
         root = Path(__file__).parent / 'fixtures' / 'egg_tracking'
 

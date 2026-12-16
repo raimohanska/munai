@@ -209,7 +209,7 @@ class NestState:
                 state['egg_tracking'], egg_image, egg_detections, state['eggs'], texture_threshold,
                 whole_partition=self.zone in ('left', 'right', 'top', 'bottom'), corrections=corrections,
                 background=egg_background)
-            # Removing a false wall track is neither a pickup nor a replacement
+            # Clearing stale memory is neither a known pickup nor a replacement
             # for a real egg acquired in the same frame.
             if corrections and state['eggs'] is not None:
                 state['eggs'] = max(0, state['eggs'] - len(corrections))
@@ -268,12 +268,14 @@ class NestState:
             elif target != 'no_chicken' and target != hen:
                 if hen is not None and hen != 'unknown':
                     events.append(hen.capitalize() + ' left')
-                # No empty frame between hens means hidden eggs cannot be attributed.
                 if hen is None:
                     # An unsettled post-visit count is not a safe new baseline.
                     state['baseline'] = (state['eggs'] if state['pending_hen'] is None or state['pending_settled']
                                          else None)
-                elif hen != 'unknown':
+                elif hen != 'unknown' and tracking is None:
+                    # Count-only observations cannot establish a new spatial
+                    # track. With tracking, keep the visit's original baseline
+                    # and credit the last confirmed identity before departure.
                     state['baseline'] = None
                 state['hen'] = target
                 state['daily_eggs']['counts'].setdefault(target, 0)
