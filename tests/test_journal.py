@@ -315,6 +315,7 @@ class JournalTests(unittest.TestCase):
     def test_v3_migration_preserves_state_without_inventing_evidence(self):
         self.shots('hen_a')
         old = dict(self.nest.state)
+        del old['solo_counts']
         del old['journal']
         del old['pending_settled']
         del old['egg_high_water']

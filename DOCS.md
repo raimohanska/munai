@@ -146,9 +146,13 @@ With a valid before-visit baseline and a new egg visible in every clear frame
 after departure, a laying event takes five observations: the track is acquired
 on frame three, the count settles over frames three through five, and departure
 is confirmed on frame five. Interruptions can make this take longer.
-For a continuous visit with spatial tracking and a valid starting count, the
-last confirmed hen before departure receives credit. One competing prediction
-does not switch the confirmed identity. With no safe starting count after a
+From 0.1.75, each accepted solo identity contributes one vote per observation
+round in that nest. The leading hen receives credit for a continuous visit
+with a valid starting count, including delayed egg confirmations. If two or
+more hens received votes, a lead of one vote or less, or at most 10% of the
+leader's votes, is a practical tie (Unknown). Detected multiple bodies sharing
+the view pause the visit and cast no votes. Separate clear side nests are
+evaluated independently. With no safe starting count after a
 move or lost visibility, an unattributed increase after a tracked visit is
 journaled as **Unknown laid an Egg**.
 

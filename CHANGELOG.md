@@ -9,6 +9,10 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.75
+
+- Pick the best-supported hen across a visit, ignoring crowded frames and keeping close votes Unknown.
+
 ## 0.1.74
 
 - Preserve a recent visit across a brief divider crossing by the same hen. After a background change, require a fresh identity match in the nest before crediting an egg.

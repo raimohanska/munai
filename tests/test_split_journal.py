@@ -388,6 +388,31 @@ class SplitJournalTests(unittest.TestCase):
         self.shots(n=5, left=observation(eggs=1), observed_at=start + timedelta(minutes=3))
         self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0})
 
+    def test_crowded_interval_has_no_votes_and_brief_final_visitor_does_not_win(self):
+        self.shots()
+        self.shots(n=5, left=observation('hen_a'))
+        shared = dict(observation('unknown', eggs=None, obscured=True), obscured_reason='multiple_bodies')
+        skipped = self.shots(n=9, left=shared)
+        self.shots(n=3, left=observation('hen_b'))
+        self.assertEqual(self.nest.regions['left'].state['solo_counts'], {'hen_a': 5, 'hen_b': 3})
+        self.shots(n=5, left=observation(eggs=1))
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 1, 'hen_b': 0})
+        entry = self.entries()[0]
+        self.assertEqual(entry['text'], 'Left: Hen_a laid an Egg')
+        self.assertTrue(set(frame_ids(entry['evidence'])).isdisjoint(f['id'] for f in skipped))
+        self.shots(n=3, left=observation('hen_b'))
+        self.shots(n=5, left=observation(eggs=2))
+        self.assertEqual(self.nest.daily_snapshot()['counts']['hen_b'], 1)
+
+    def test_near_tie_remains_unknown_after_delayed_count(self):
+        self.shots()
+        self.shots(n=4, left=observation('hen_a'))
+        self.shots(n=3, left=observation('hen_b'))
+        self.shots(n=5)
+        self.shots(left=observation(eggs=1))
+        self.assertEqual(self.entries()[0]['text'], 'Left: Unknown laid an Egg')
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0, 'hen_b': 0})
+
     def test_one_clear_zero_does_not_end_bridged_visit(self):
         self.shots()
         start = datetime(2000, 1, 1, 10)

@@ -198,8 +198,12 @@ def predict(path, references, options):
                                feather_mask=feather_mask, frame_stats=frame_stats)
     zones = {}
     upgraded = set()
+    # Separate hens on opposite sides have independent solo views. Multiple
+    # bodies in one side or across the divider cannot supply a solo identity.
+    crowded = presence['ambiguous'] and len(presence['bodies']) > 1
     for zone in sides + ('center',):
-        reason = ('ambiguous_presence' if presence['ambiguous'] else
+        reason = ('multiple_bodies' if crowded and any(b['zone'] == zone for b in presence['bodies']) else
+                  'ambiguous_presence' if presence['ambiguous'] else
                   'center_occupied' if presence['center_present'] and zone != 'center' else
                    'body_fragment' if zone in presence.get('uncertain_zones', ()) else None)
         obscured = reason is not None

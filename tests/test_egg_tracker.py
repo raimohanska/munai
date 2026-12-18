@@ -324,10 +324,10 @@ class NestTrackerTests(TrackerImages, unittest.TestCase):
         image[100:260, 100:260] = nest([(180, 180)])[100:260, 100:260]
         self.assertEqual(self.shots(image, 2), [])
         self.assertEqual(len(self.state.state['egg_tracking']['tracks']), 2)
-        self.assertEqual(self.shots(image, 3), ['Hen_b laid an Egg'])
+        self.assertEqual(self.shots(image, 3), ['Unknown laid an Egg'])
         self.assertEqual(self.state.state['eggs'], 1)
         self.assertEqual(self.shots(image), [])
-        self.assertEqual(self.state.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0, 'hen_b': 1})
+        self.assertEqual(self.state.daily_snapshot()['counts'], {'unknown': 2, 'hen_a': 0, 'hen_b': 0})
 
     def test_edge_shell_without_wall_continuation_is_retained(self):
         image = nest()
@@ -491,7 +491,7 @@ class RealCropTests(unittest.TestCase):
             shots('hen_a')
             shots('hen_b', n=1)
             shots('unknown', n=1, reason='body_fragment')
-            shots('hen_b', n=2)
+            shots('hen_b', n=4)
             shots('unknown', n=1, reason='body_fragment')
             self.assertEqual(shots(crop='fresh_shell', n=5), ['Right: Hen_b laid an Egg'])
             self.assertEqual(shots(crop='fresh_shell', n=5), [])

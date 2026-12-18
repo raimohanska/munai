@@ -164,6 +164,8 @@ class SplitNest:
         for origin in releases:
             source = regions[origin]
             source.last_recognized = source.obscured_visit = None
+            source.state.pop('solo_counts', None)
+            source.shared_visit = False
             source.state.update(hen=None, confirmed=False, baseline=None,
                                 pending_hen=None, pending_baseline=None, pending_settled=False)
             for key in ('visit', 'pending', 'baseline'):
@@ -184,16 +186,27 @@ class SplitNest:
             label = item['label']
             recent = zone in self.sides and recent_recognition(nest, observed_at)
             reason = item.get('obscured_reason')
+            if zone in self.sides and item.get('obscured') and reason == 'multiple_bodies':
+                # This interval belongs to neither hen. Suspend the visit even
+                # when it lasts longer than the ordinary ambiguous-frame grace.
+                blocked.add(zone)
+                if nest.state['baseline'] is not None:
+                    nest.obscured_visit = PausedVisit(nest.state['baseline'], False)
+                nest.shared_visit = nest.obscured_visit is not None
+                nest.obscure(pause=True, retain_visit_evidence=nest.obscured_visit is not None)
+                continue
             # A brief crossing by the visitor is consistent with departure.
             # It cannot establish identity or refresh the side recognition clock.
             same_crossing = (reason == 'center_occupied' and not center.get('obscured')
                              and center['label'] == nest.state['hen'] and recent)
             other_center = center['label'] not in ('unknown', 'no_chicken') and not same_crossing
-            if nest.obscured_visit is not None and (not recent or other_center):
+            if nest.obscured_visit is not None and (other_center or (not recent and not nest.shared_visit)):
                 nest.obscured_visit = None
                 nest.obscure(pause=True)
             if item.get('obscured'):
                 blocked.add(zone)
+                if reason != 'body_fragment':
+                    nest.shared_visit = False
                 nest.state['egg_tracking'] = egg_tracker.pause(nest.state.get('egg_tracking'))
                 if recent and not other_center and (same_crossing or reason in ('ambiguous_presence', 'background_change')):
                     paused = nest.obscured_visit
@@ -230,14 +243,17 @@ class SplitNest:
             frame = None if source_frame is None else dict(source_frame, zone=zone, label=item['label'],
                          egg_count=eggs if item['label'] == 'no_chicken' else None)
             for event in nest.observe(item['label'], eggs, frame, count_allowed=count_allowed,
-                                      arrival_event=moves.get(zone),
+                                      arrival_event=moves.get(zone), solo=center_clear,
                                       egg_image=(egg_images or {}).get(zone),
                                       egg_background=(egg_backgrounds or {}).get(zone),
                                       egg_detections=item.get('egg_detections'),
                                       texture_threshold=texture_threshold):
                 events.append(event if ' moved to ' in event else zone.capitalize() + ': ' + event)
             hen = nest.state['hen']
-            if nest.obscured_visit is not None and not recent_recognition(nest, observed_at):
+            if nest.obscured_visit is None or hen is None:
+                nest.shared_visit = False
+            if nest.obscured_visit is not None and (hen is None or (
+                    not nest.shared_visit and not recent_recognition(nest, observed_at))):
                 nest.obscured_visit = None
             if observed_at is not None and label not in ('unknown', 'no_chicken') and (
                     label == hen or (hen in (None, 'unknown') and nest.candidate == label)):

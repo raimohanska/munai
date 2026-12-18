@@ -266,6 +266,7 @@ class SplitRecognitionTests(unittest.TestCase):
             result = split.predict(self.fixtures / 'synthetic_hen_dark.jpg', self.refs, self.options)
         detector.assert_not_called()
         self.assertTrue(all(i['obscured'] for i in result['zones'].values()))
+        self.assertEqual(result['zones']['left']['obscured_reason'], 'multiple_bodies')
 
     def test_egg_sizes_not_doubled_by_half_frame_resize(self):
         image = cv2.imread(str(self.fixtures / 'synthetic_eggs_01.jpg'), 0)

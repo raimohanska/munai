@@ -19,6 +19,18 @@ def valid_hen(value):
             (value == 'unknown' or (LABEL.fullmatch(value) and value not in RESERVED)))
 
 
+def visit_winner(votes, fallback):
+    """One accepted solo identity per round; compare only the two leaders."""
+    if not votes:
+        return fallback
+    ranked = sorted(votes, key=votes.get, reverse=True)
+    if len(ranked) > 1:
+        lead = votes[ranked[0]] - votes[ranked[1]]
+        if lead <= 1 or 10 * lead <= votes[ranked[0]]:
+            return 'unknown'
+    return ranked[0]
+
+
 def count(value):
     return value is None or (type(value) is int and 0 <= value <= 1000000)
 
@@ -46,7 +58,10 @@ STATE_KEYS = {'version', 'hen', 'eggs', 'baseline', 'latest_event', 'confirmed',
 def valid_state(state):
     """Validate region snapshots too, before replaying a split transaction."""
     return (isinstance(state, dict)
-            and ((set(state) == STATE_KEYS and state['version'] == 6
+            and ((set(state) in (STATE_KEYS, STATE_KEYS | {'solo_counts'}) and state['version'] == 6
+                  and isinstance(state.get('solo_counts', {}), dict)
+                  and all(valid_hen(k) and k != 'unknown' and type(v) is int and v > 0
+                          for k, v in state.get('solo_counts', {}).items())
                   and egg_tracker.valid_tracker(state['egg_tracking']))
                  or (set(state) == STATE_KEYS - {'egg_tracking'} and state['version'] == 5))
             and type(state['version']) is int
@@ -129,6 +144,7 @@ class NestState:
         self.egg_streak = 0
         self.last_recognized = None
         self.obscured_visit = None
+        self.shared_visit = False
         self.state['journal']['presence'] = []
         self.state['journal']['count'] = []
         if 'egg_tracking' in self.state:
@@ -196,7 +212,7 @@ class NestState:
                 'latest_event': self.state['latest_event']}
 
     def observe(self, label, eggs, evidence=None, count_allowed=True, arrival_event=None,
-                egg_image=None, egg_detections=None, texture_threshold=8, egg_background=None):
+                egg_image=None, egg_detections=None, texture_threshold=8, egg_background=None, solo=True):
         if label != 'no_chicken' and not valid_hen(label):
             raise AppError('Invalid nest observation.')
         if label == 'no_chicken' and (not count(eggs) or (eggs is None and count_allowed)):
@@ -230,6 +246,12 @@ class NestState:
                     if tracking is not None and count_allowed and label == 'no_chicken'
                     else 0)
         hen = state['hen']
+        if solo and self.zone != 'center' and label not in ('unknown', 'no_chicken'):
+            votes = dict(state.get('solo_counts', {}))
+            votes[label] = votes.get(label, 0) + 1
+            state['solo_counts'] = votes
+        if hen is None and label == 'no_chicken':
+            state.pop('solo_counts', None)
         # Unknown frames establish presence, but never erase a known identity.
         target = hen if label == 'unknown' and hen is not None else label
         # A single accepted appearance decision can identify an otherwise
@@ -252,15 +274,15 @@ class NestState:
         if streak >= required:
             state['confirmed'] = True
             if target == 'no_chicken' and hen is not None:
-                name = hen.capitalize() if hen != 'unknown' else 'Unknown'
+                winner = visit_winner(state.pop('solo_counts', {}), hen)
                 laid = (count_allowed and egg_streak >= EGG_FRAMES and state['baseline'] is not None
                         and (increase > 0 if tracking is not None else
                              eggs > state['baseline'] and eggs > (state['egg_high_water'] or 0)))
                 if laid:
-                    laying_hen = hen
-                events.append(name + (' laid an Egg' if laid else ' left'))
-                # A settled but missed egg must not erase the last visitor.
-                state['pending_hen'] = hen
+                    laying_hen = winner
+                events.append(winner.capitalize() + ' laid an Egg' if laid else hen.capitalize() + ' left')
+                # Delayed confirmation must use the same visit decision.
+                state['pending_hen'] = winner
                 state['pending_baseline'] = state['baseline']
                 state['pending_settled'] = False
                 state['hen'] = None
@@ -272,10 +294,9 @@ class NestState:
                     # An unsettled post-visit count is not a safe new baseline.
                     state['baseline'] = (state['eggs'] if state['pending_hen'] is None or state['pending_settled']
                                          else None)
-                elif hen != 'unknown' and tracking is None:
+                elif hen != 'unknown' and tracking is None and self.zone is None:
                     # Count-only observations cannot establish a new spatial
-                    # track. With tracking, keep the visit's original baseline
-                    # and credit the last confirmed identity before departure.
+                    # track in legacy unsplit mode.
                     state['baseline'] = None
                 state['hen'] = target
                 state['daily_eggs']['counts'].setdefault(target, 0)
