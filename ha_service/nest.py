@@ -24,10 +24,8 @@ def visit_winner(votes, fallback):
     if not votes:
         return fallback
     ranked = sorted(votes, key=votes.get, reverse=True)
-    if len(ranked) > 1:
-        lead = votes[ranked[0]] - votes[ranked[1]]
-        if lead <= 1 or 10 * lead <= votes[ranked[0]]:
-            return 'unknown'
+    if len(ranked) > 1 and votes[ranked[0]] == votes[ranked[1]]:
+        return 'unknown'
     return ranked[0]
 
 

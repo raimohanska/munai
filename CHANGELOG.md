@@ -9,6 +9,10 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.76
+
+- Credit the leading hen even with a one-vote margin. Exact ties remain Unknown.
+
 ## 0.1.75
 
 - Pick the best-supported hen across a visit, ignoring crowded frames and keeping close votes Unknown.

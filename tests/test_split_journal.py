@@ -404,14 +404,14 @@ class SplitJournalTests(unittest.TestCase):
         self.shots(n=5, left=observation(eggs=2))
         self.assertEqual(self.nest.daily_snapshot()['counts']['hen_b'], 1)
 
-    def test_near_tie_remains_unknown_after_delayed_count(self):
+    def test_one_vote_lead_wins_after_delayed_count(self):
         self.shots()
         self.shots(n=4, left=observation('hen_a'))
         self.shots(n=3, left=observation('hen_b'))
         self.shots(n=5)
         self.shots(left=observation(eggs=1))
-        self.assertEqual(self.entries()[0]['text'], 'Left: Unknown laid an Egg')
-        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0, 'hen_b': 0})
+        self.assertEqual(self.entries()[0]['text'], 'Left: Hen_a laid an Egg')
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 1, 'hen_b': 0})
 
     def test_one_clear_zero_does_not_end_bridged_visit(self):
         self.shots()
