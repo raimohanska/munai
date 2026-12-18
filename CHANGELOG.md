@@ -9,6 +9,10 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.74
+
+- Preserve a recent visit across a brief divider crossing by the same hen. After a background change, require a fresh identity match in the nest before crediting an egg.
+
 ## 0.1.73
 
 - Clear stale egg memory after repeated views of bare bedding. Reject thin straw and scattered patches as evidence of a shell.

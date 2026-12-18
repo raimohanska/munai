@@ -348,6 +348,46 @@ class SplitJournalTests(unittest.TestCase):
         entry = next(e for e in self.entries() if e['text'] == 'Left: Hen_a laid an Egg')
         self.assertEqual(set(frame_ids(entry['evidence'][0])), {f['id'] for f in baseline})
 
+    def test_reidentified_visitor_crosses_divider_before_egg_appears(self):
+        baseline = self.shots()
+        start = datetime(2000, 1, 1, 10)
+        self.shots(left=observation('hen_a'), observed_at=start)
+        hidden = observation('unknown', eggs=None, obscured=True)
+        for minute, reason in enumerate(('ambiguous_presence', 'background_change'), 1):
+            self.shot(left=dict(hidden, obscured_reason=reason), observed_at=start + timedelta(minutes=minute))
+        self.shot(left=observation('hen_a'), observed_at=start + timedelta(minutes=3))
+        crossing = self.shot(left=dict(hidden, obscured_reason='center_occupied'),
+                             center=observation('hen_a', eggs=None), observed_at=start + timedelta(minutes=4))[0]
+        for minute in range(5, 10):
+            self.shot(left=observation(eggs=1), observed_at=start + timedelta(minutes=minute))
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 1})
+        entry = self.entries()[0]
+        self.assertEqual(entry['text'], 'Left: Hen_a laid an Egg')
+        self.assertEqual(set(frame_ids(entry['evidence'][0])), {f['id'] for f in baseline})
+        self.assertNotIn(crossing['id'], set(frame_ids(entry['evidence'])))
+
+    def test_background_change_requires_fresh_side_match_even_if_divider_matches(self):
+        self.shots()
+        start = datetime(2000, 1, 1, 10)
+        self.shots(left=observation('hen_a'), observed_at=start)
+        hidden = observation('unknown', eggs=None, obscured=True)
+        self.shot(left=dict(hidden, obscured_reason='background_change'), observed_at=start + timedelta(minutes=1))
+        self.shot(left=dict(hidden, obscured_reason='center_occupied'), center=observation('hen_a', eggs=None),
+                  observed_at=start + timedelta(minutes=2))
+        self.shots(n=5, left=observation(eggs=1), observed_at=start + timedelta(minutes=3))
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0})
+
+    def test_different_divider_identity_invalidates_paused_visit(self):
+        self.shots()
+        start = datetime(2000, 1, 1, 10)
+        self.shots(left=observation('hen_a'), observed_at=start)
+        hidden = observation('unknown', eggs=None, obscured=True)
+        self.shot(left=dict(hidden, obscured_reason='ambiguous_presence'), observed_at=start + timedelta(minutes=1))
+        self.shot(left=dict(hidden, obscured_reason='center_occupied'), center=observation('hen_b', eggs=None),
+                  observed_at=start + timedelta(minutes=2))
+        self.shots(n=5, left=observation(eggs=1), observed_at=start + timedelta(minutes=3))
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0})
+
     def test_one_clear_zero_does_not_end_bridged_visit(self):
         self.shots()
         start = datetime(2000, 1, 1, 10)

@@ -470,8 +470,11 @@ clear side. Detected body fragments remain obscured (`body_fragment`).
 An ambiguous view can bridge the same side visit if a clear view shows an
 egg-count increase before the unchanged count settles and less than five minutes
 after that visitor was last positively recognized. Unknown observations don't refresh the timer. A
-confirmed replacement in that nest, an occupied divider, a restart or a capture
-failure ends the grace period. Hidden frames do not count as egg or departure
+confirmed replacement in that nest, a restart or a capture failure ends the grace
+period. From 0.1.74, a brief divider crossing by the same recently recognized
+hen preserves the grace period without extending it. A different or unidentified
+divider occupant breaks it. A background change requires a fresh match to that
+hen on the same side before the count resumes. Hidden frames do not count as egg or departure
 evidence; the usual confirmations still apply.
 
 For an egg missing after an interrupted view, the tracker compares nearby bedding with the

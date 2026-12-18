@@ -1,5 +1,6 @@
 """Independent durable side/divider decisions sharing one journal archive."""
 import copy
+from collections import namedtuple
 from datetime import date, datetime, timedelta
 import json
 
@@ -10,6 +11,7 @@ from .storage import atomic_json, safe_path, sync_directory
 from . import egg_tracker
 
 ATTRIBUTION_GRACE = timedelta(minutes=5)
+PausedVisit = namedtuple('PausedVisit', 'baseline needs_recheck')
 
 
 def recent_recognition(nest, when):
@@ -180,21 +182,27 @@ class SplitNest:
         for zone, nest in regions.items():
             item = observations[zone]
             label = item['label']
-            if nest.obscured_visit is not None and not recent_recognition(nest, observed_at):
-                nest.obscured_visit = None
-                nest.obscure(pause=True)
-            if nest.obscured_visit is not None and center['label'] not in ('unknown', 'no_chicken'):
+            recent = zone in self.sides and recent_recognition(nest, observed_at)
+            reason = item.get('obscured_reason')
+            # A brief crossing by the visitor is consistent with departure.
+            # It cannot establish identity or refresh the side recognition clock.
+            same_crossing = (reason == 'center_occupied' and not center.get('obscured')
+                             and center['label'] == nest.state['hen'] and recent)
+            other_center = center['label'] not in ('unknown', 'no_chicken') and not same_crossing
+            if nest.obscured_visit is not None and (not recent or other_center):
                 nest.obscured_visit = None
                 nest.obscure(pause=True)
             if item.get('obscured'):
                 blocked.add(zone)
                 nest.state['egg_tracking'] = egg_tracker.pause(nest.state.get('egg_tracking'))
-                reason = item.get('obscured_reason')
-                # Only a briefly ambiguous view can bridge the same visit.
-                # Never count the hidden frame or carry eligibility across a restart.
-                if reason == 'ambiguous_presence' and zone in self.sides and recent_recognition(nest, observed_at):
-                    if nest.state['baseline'] is not None:
-                        nest.obscured_visit = nest.state['baseline']
+                if recent and not other_center and (same_crossing or reason in ('ambiguous_presence', 'background_change')):
+                    paused = nest.obscured_visit
+                    baseline = paused.baseline if paused else nest.state['baseline']
+                    if baseline is not None:
+                        # A background change alone cannot link two sightings.
+                        # Require a fresh side match before accepting an egg.
+                        recheck = reason == 'background_change' or (paused is not None and paused.needs_recheck)
+                        nest.obscured_visit = PausedVisit(baseline, recheck)
                     nest.obscure(pause=True, retain_visit_evidence=nest.obscured_visit is not None)
                 elif reason != 'body_fragment':
                     nest.obscured_visit = None
@@ -204,11 +212,16 @@ class SplitNest:
             # in the other nest does not hide this nest. Center is presence-only.
             count_allowed = (zone in self.sides and center_clear and item['label'] == 'no_chicken')
             eggs = item['egg_count'] if count_allowed else None
+            if nest.obscured_visit is not None and label == nest.state['hen'] and center_clear:
+                nest.obscured_visit = nest.obscured_visit._replace(needs_recheck=False)
             if nest.obscured_visit is not None and count_allowed:
                 # A single zero just after departure is not a settled count.
                 # Keep the original grace deadline while the view settles.
-                if eggs > nest.obscured_visit:
-                    nest.state['baseline'] = nest.obscured_visit
+                if nest.obscured_visit.needs_recheck:
+                    nest.obscure(pause=True)
+                    nest.obscured_visit = None
+                elif eggs > nest.obscured_visit.baseline:
+                    nest.state['baseline'] = nest.obscured_visit.baseline
                     nest.obscured_visit = None
                 elif nest.egg_candidate == eggs and nest.egg_streak + 1 >= EGG_FRAMES:
                     nest.obscure(pause=True)
