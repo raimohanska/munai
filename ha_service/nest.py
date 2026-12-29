@@ -140,8 +140,7 @@ class NestState:
         self.streak = 0
         self.egg_candidate = None
         self.egg_streak = 0
-        self.last_recognized = None
-        self.obscured_visit = None
+        self.obscured_visit = False
         self.shared_visit = False
         self.state['journal']['presence'] = []
         self.state['journal']['count'] = []
@@ -185,8 +184,8 @@ class NestState:
         daily = self.state['daily_eggs']
         return {'date': daily['date'], 'counts': dict(daily['counts'])}
 
-    def obscure(self, pause=False, retain_visit_evidence=False):
-        """No empty observation is implied by a hidden/ambiguous nest."""
+    def obscure(self, pause=False):
+        """Invalidate attribution after a gap or handoff, retaining inventory."""
         if not pause:
             self.reset_confirmation()
         state = copy.deepcopy(self.state)
@@ -194,10 +193,9 @@ class NestState:
         state.update(baseline=None, pending_hen=None, pending_baseline=None, pending_settled=False)
         state['journal']['baseline'] = []
         state['journal']['pending'] = []
-        if not retain_visit_evidence:
-            for group in state['journal']['visit']:
-                if group['role'] == 'Before visit / previous count':
-                    group['frames'] = []
+        for group in state['journal']['visit']:
+            if group['role'] == 'Before visit / previous count':
+                group['frames'] = []
         if state != self.state:
             self._commit(state)
 

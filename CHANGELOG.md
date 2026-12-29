@@ -9,6 +9,14 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.77
+
+- Keep split visit baselines through obstructed views. Retain a confirmed egg
+  when shell evidence moves to the frame edge and match its return.
+- Treat small clipped plumage samples as unknown. Show clear-side egg counts
+  and preserve individual interpretations for archived retry shots.
+- Omit zone prefixes from the Home Assistant latest-event sensor.
+
 ## 0.1.76
 
 - Credit the leading hen even with a one-vote margin. Exact ties remain Unknown.

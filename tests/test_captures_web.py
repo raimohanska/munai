@@ -191,6 +191,17 @@ class CapturesGalleryTests(unittest.TestCase):
         self.assertNotIn(b'last confirmed', page)
         self.assertNotIn(b'99 eggs', page)
 
+    def test_retry_frame_shows_own_clear_side_even_when_other_side_hidden(self):
+        self.photo('unknown/20000101T120000_000000Z.jpg')
+        self.result(raw_prediction={'occupant': 'hen_a', 'egg_count': None},
+                    frame_prediction={'egg_count': None, 'zones': {
+                        'left': {'label': 'unknown', 'obscured': True, 'egg_count': 99},
+                        'center': {'label': 'no_chicken', 'egg_count': 99},
+                        'right': {'label': 'no_chicken', 'egg_count': 1}}})
+        page = render(self.store)
+        self.assertIn(b'uncertain | empty | empty (1 egg)', page)
+        self.assertNotIn(b'99 eggs', page)
+
     def test_obscured_split_summary_has_no_egg_total(self):
         self.photo('unknown/20000101T120000_000000Z.jpg')
         for item in ({'label': 'obscured'}, {'label': 'no_chicken', 'obscured': True}):

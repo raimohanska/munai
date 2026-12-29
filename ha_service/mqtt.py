@@ -167,8 +167,11 @@ class MQTT:
         self.send(self.base + '/availability', 'online', True)
 
     def publish_event(self, text):
-        from .web_time import event_text
-        self.send(self.base + '/latest_event', event_text(text) if text else 'No events yet', True)
+        event = text or 'No events yet'
+        prefix, separator, message = event.partition(': ')
+        if separator and prefix in ('Left', 'Right', 'Center', 'Top', 'Bottom'):
+            event = message
+        self.send(self.base + '/latest_event', event, True)
 
     def offline(self):
         if self.connected.is_set():

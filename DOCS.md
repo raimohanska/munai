@@ -465,27 +465,26 @@ still controls minimum measurable plumage in reviewed identity references; it
 does not lower this live visitor floor. Smaller convincing foreground bodies,
 including edge fragments, are **obscured**, not identity/visitor observations.
 An obscured shot neither advances nor resets the three/five-shot confirmation
-counters. Small fragments are skipped without changing the visit baseline;
-genuine hidden/ambiguous nests still invalidate unsafe laying attribution.
+counters. A measurable but clipped plumage sample smaller than one fifth of
+the split view is treated as unknown before either identity matcher runs.
 From 0.1.55, a small change found only by the reviewed-empty background comparison
 is reported as `presence_diagnostic: small_body` without blocking an otherwise
 clear side. Detected body fragments remain obscured (`body_fragment`).
 
-An ambiguous view can bridge the same side visit if a clear view shows an
-egg-count increase before the unchanged count settles and less than five minutes
-after that visitor was last positively recognized. Unknown observations don't refresh the timer. A
-confirmed replacement in that nest, a restart or a capture failure ends the grace
-period. From 0.1.74, a brief divider crossing by the same recently recognized
-hen preserves the grace period without extending it. A different or unidentified
-divider occupant breaks it. A background change requires a fresh match to that
-hen on the same side before the count resumes. Hidden frames do not count as egg or departure
-evidence; the usual confirmations still apply.
+From 0.1.77, an obscured view pauses the visit without expiring its original
+egg count. A single conflicting prediction on the divider does not replace a
+confirmed side visitor. Hidden frames do not count as egg or departure evidence.
+The capture gallery shows the clear side's count when the total is unavailable.
+The HA latest-event sensor omits zone prefixes; the journal keeps zone context.
 
 For an egg missing after an interrupted view, the tracker compares nearby bedding with the
 last clear view. Substantially disturbed bedding can hide the shell. The track
 remains uncertain while that view persists. If a small shell fragment is visible
 at a consistent location for three clear observations, its subsequent disappearance
 can start the usual collection confirmation even while the bedding remains disturbed.
+In split mode a newly visible shell fragment at the frame boundary can retain
+an existing egg through up to 240 further clear missing views. This can delay
+collection reporting. A fragment alone cannot create a new egg.
 
 From 0.1.25, egg detection runs independently for each **clear, hen-free side**
 when the divider is clear. A hen or local obstruction freezes only that side;
@@ -926,7 +925,9 @@ regions retry.
 Empty or obscured observations discard that region's earlier retry identity;
 obscured regions do not themselves trigger retries. If no shot identifies a hen,
 it remains unknown. Retry shots do not count as separate arrival/departure
-confirmations. Unknown presence can complete an identified arrival's three-round
+confirmations. Stored intermediate photos have `retry_only` results, and when
+the final shot differs from the round decision the gallery uses `frame_prediction`.
+Unknown presence can complete an identified arrival's three-round
 confirmation, but cannot override an already known visitor. Empty frames,
 competing identities, and interrupted observations reset that candidate.
 

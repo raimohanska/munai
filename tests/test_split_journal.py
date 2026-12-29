@@ -305,8 +305,8 @@ class SplitJournalTests(unittest.TestCase):
         # Obscured pauses at four: it is not a fifth shot, nor a reset to zero.
         self.assertEqual([e['text'] for e in self.entries()], ['Left: Hen_a arrived'])
         self.shot(left=observation(eggs=1))
-        self.assertIn('Left: Hen_a left', {e['text'] for e in self.entries()})
-        self.assertEqual(self.nest.daily_snapshot()['counts']['unknown'], 1)
+        self.assertIn('Left: Hen_a laid an Egg', {e['text'] for e in self.entries()})
+        self.assertEqual(self.nest.daily_snapshot()['counts']['hen_a'], 1)
 
     def test_obscured_does_not_consume_or_reset_arrival_shots(self):
         self.shots()
@@ -341,7 +341,7 @@ class SplitJournalTests(unittest.TestCase):
             self.shot(left=observation('unknown'), observed_at=start + timedelta(minutes=minute))
         hidden = dict(observation('unknown', eggs=None, obscured=True), obscured_reason='ambiguous_presence')
         self.shot(left=hidden, observed_at=start + timedelta(minutes=3))
-        self.assertIsNone(self.nest.regions['left'].state['baseline'])
+        self.assertEqual(self.nest.regions['left'].state['baseline'], 0)
         for minute in range(4, 9):
             self.shot(left=observation(eggs=1), observed_at=start + timedelta(minutes=minute))
         self.assertEqual(self.nest.daily_snapshot()['counts']['hen_a'], 1)
@@ -366,7 +366,7 @@ class SplitJournalTests(unittest.TestCase):
         self.assertEqual(set(frame_ids(entry['evidence'][0])), {f['id'] for f in baseline})
         self.assertNotIn(crossing['id'], set(frame_ids(entry['evidence'])))
 
-    def test_background_change_requires_fresh_side_match_even_if_divider_matches(self):
+    def test_background_change_and_crossing_preserve_visit(self):
         self.shots()
         start = datetime(2000, 1, 1, 10)
         self.shots(left=observation('hen_a'), observed_at=start)
@@ -375,9 +375,9 @@ class SplitJournalTests(unittest.TestCase):
         self.shot(left=dict(hidden, obscured_reason='center_occupied'), center=observation('hen_a', eggs=None),
                   observed_at=start + timedelta(minutes=2))
         self.shots(n=5, left=observation(eggs=1), observed_at=start + timedelta(minutes=3))
-        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0})
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 1})
 
-    def test_different_divider_identity_invalidates_paused_visit(self):
+    def test_single_divider_prediction_does_not_replace_side_visitor(self):
         self.shots()
         start = datetime(2000, 1, 1, 10)
         self.shots(left=observation('hen_a'), observed_at=start)
@@ -386,7 +386,7 @@ class SplitJournalTests(unittest.TestCase):
         self.shot(left=dict(hidden, obscured_reason='center_occupied'), center=observation('hen_b', eggs=None),
                   observed_at=start + timedelta(minutes=2))
         self.shots(n=5, left=observation(eggs=1), observed_at=start + timedelta(minutes=3))
-        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 1, 'hen_a': 0})
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 1})
 
     def test_crowded_interval_has_no_votes_and_brief_final_visitor_does_not_win(self):
         self.shots()
@@ -425,7 +425,7 @@ class SplitJournalTests(unittest.TestCase):
             self.shot(left=observation(eggs=1), observed_at=start + timedelta(minutes=minute))
         self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 1})
 
-    def test_ambiguity_grace_expires_without_positive_reidentification(self):
+    def test_ambiguous_frames_do_not_expire_visit_baseline(self):
         self.shots()
         start = datetime(2000, 1, 1, 10)
         self.shots(left=observation('hen_a'), observed_at=start)
@@ -434,8 +434,8 @@ class SplitJournalTests(unittest.TestCase):
         self.shot(left=hidden, observed_at=start + timedelta(minutes=4))
         for minute in range(5, 10):
             self.shot(left=observation(eggs=1), observed_at=start + timedelta(minutes=minute))
-        self.assertEqual(self.nest.daily_snapshot()['counts']['hen_a'], 0)
-        self.assertEqual(self.nest.daily_snapshot()['counts']['unknown'], 1)
+        self.assertEqual(self.nest.daily_snapshot()['counts']['hen_a'], 1)
+        self.assertEqual(self.nest.daily_snapshot()['counts']['unknown'], 0)
 
     def test_confirmed_competing_visitor_cannot_inherit_grace(self):
         self.shots()
@@ -523,13 +523,13 @@ class SplitJournalTests(unittest.TestCase):
         self.assertEqual(self.nest.regions['left'].state['eggs'], 1)
         self.assertEqual(self.nest.daily_snapshot(), before)
 
-    def test_occlusion_invalidates_old_laying_attribution(self):
-        self.shots()
+    def test_occlusion_retains_nonzero_baseline(self):
+        self.shots(left=observation(eggs=1))
         self.shots(left=observation('hen_a'))
         self.shot(left=observation('unknown', eggs=None, obscured=True))
-        self.shots(n=5, left=observation(eggs=1))
-        self.assertFalse(any('laid an Egg' in e['text'] for e in self.entries()))
-        self.assertEqual(self.nest.daily_snapshot()['counts']['unknown'], 1)
+        self.assertEqual(self.nest.regions['left'].state['baseline'], 1)
+        self.shots(n=5, left=observation(eggs=2))
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'hen_a': 1, 'unknown': 0})
 
     def test_outbox_replay_after_restart_and_failed_archive_write(self):
         self.shots()

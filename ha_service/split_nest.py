@@ -1,23 +1,13 @@
 """Independent durable side/divider decisions sharing one journal archive."""
 import copy
-from collections import namedtuple
-from datetime import date, datetime, timedelta
+from datetime import date
 import json
 
 from .journal import ID, valid_entry
-from .nest import ARRIVAL_FRAMES, EGG_FRAMES, NestState, valid_daily, valid_state
+from .nest import ARRIVAL_FRAMES, NestState, valid_daily, valid_state
 from .options import AppError
 from .storage import atomic_json, safe_path, sync_directory
 from . import egg_tracker
-
-ATTRIBUTION_GRACE = timedelta(minutes=5)
-PausedVisit = namedtuple('PausedVisit', 'baseline needs_recheck')
-
-
-def recent_recognition(nest, when):
-    return (when is not None and nest.last_recognized is not None
-            and nest.last_recognized[0] == nest.state['hen']
-            and timedelta(0) <= when - nest.last_recognized[1] < ATTRIBUTION_GRACE)
 
 
 class SplitNest:
@@ -163,7 +153,7 @@ class SplitNest:
                 releases.update(origins)
         for origin in releases:
             source = regions[origin]
-            source.last_recognized = source.obscured_visit = None
+            source.obscured_visit = False
             source.state.pop('solo_counts', None)
             source.shared_visit = False
             source.state.update(hen=None, confirmed=False, baseline=None,
@@ -184,61 +174,28 @@ class SplitNest:
         for zone, nest in regions.items():
             item = observations[zone]
             label = item['label']
-            recent = zone in self.sides and recent_recognition(nest, observed_at)
             reason = item.get('obscured_reason')
-            if zone in self.sides and item.get('obscured') and reason == 'multiple_bodies':
-                # This interval belongs to neither hen. Suspend the visit even
-                # when it lasts longer than the ordinary ambiguous-frame grace.
-                blocked.add(zone)
-                if nest.state['baseline'] is not None:
-                    nest.obscured_visit = PausedVisit(nest.state['baseline'], False)
-                nest.shared_visit = nest.obscured_visit is not None
-                nest.obscure(pause=True, retain_visit_evidence=nest.obscured_visit is not None)
-                continue
-            # A brief crossing by the visitor is consistent with departure.
-            # It cannot establish identity or refresh the side recognition clock.
-            same_crossing = (reason == 'center_occupied' and not center.get('obscured')
-                             and center['label'] == nest.state['hen'] and recent)
-            other_center = center['label'] not in ('unknown', 'no_chicken') and not same_crossing
-            if nest.obscured_visit is not None and (other_center or (not recent and not nest.shared_visit)):
-                nest.obscured_visit = None
-                nest.obscure(pause=True)
             if item.get('obscured'):
                 blocked.add(zone)
-                if reason != 'body_fragment':
-                    nest.shared_visit = False
+                # Hidden pixels say nothing about egg inventory. Keep the
+                # durable before-visit count and evidence, even across restarts.
                 nest.state['egg_tracking'] = egg_tracker.pause(nest.state.get('egg_tracking'))
-                if recent and not other_center and (same_crossing or reason in ('ambiguous_presence', 'background_change')):
-                    paused = nest.obscured_visit
-                    baseline = paused.baseline if paused else nest.state['baseline']
-                    if baseline is not None:
-                        # A background change alone cannot link two sightings.
-                        # Require a fresh side match before accepting an egg.
-                        recheck = reason == 'background_change' or (paused is not None and paused.needs_recheck)
-                        nest.obscured_visit = PausedVisit(baseline, recheck)
-                    nest.obscure(pause=True, retain_visit_evidence=nest.obscured_visit is not None)
-                elif reason != 'body_fragment':
-                    nest.obscured_visit = None
-                    nest.obscure(pause=True)
+                if reason == 'multiple_bodies':
+                    nest.shared_visit = True
+                elif reason != 'body_fragment' and nest.state['hen'] is not None:
+                    nest.obscured_visit = True
                 continue
             # Only the observed side and divider gate its count. A separate hen
             # in the other nest does not hide this nest. Center is presence-only.
             count_allowed = (zone in self.sides and center_clear and item['label'] == 'no_chicken')
             eggs = item['egg_count'] if count_allowed else None
-            if nest.obscured_visit is not None and label == nest.state['hen'] and center_clear:
-                nest.obscured_visit = nest.obscured_visit._replace(needs_recheck=False)
-            if nest.obscured_visit is not None and count_allowed:
-                # A single zero just after departure is not a settled count.
-                # Keep the original grace deadline while the view settles.
-                if nest.obscured_visit.needs_recheck:
-                    nest.obscure(pause=True)
-                    nest.obscured_visit = None
-                elif eggs > nest.obscured_visit.baseline:
-                    nest.state['baseline'] = nest.obscured_visit.baseline
-                    nest.obscured_visit = None
-                elif nest.egg_candidate == eggs and nest.egg_streak + 1 >= EGG_FRAMES:
-                    nest.obscure(pause=True)
-                    nest.obscured_visit = None
+            if (nest.obscured_visit and not nest.shared_visit and label not in
+                    ('unknown', 'no_chicken', nest.state['hen']) and nest.candidate == label
+                    and nest.streak + 1 >= ARRIVAL_FRAMES):
+                # A confirmed replacement after a gap breaks attribution only.
+                nest.obscure(pause=True)
+            if label == nest.state['hen']:
+                nest.obscured_visit = False
             source_frame = zone_evidence.get(zone) if zone_evidence is not None else evidence
             frame = None if source_frame is None else dict(source_frame, zone=zone, label=item['label'],
                          egg_count=eggs if item['label'] == 'no_chicken' else None)
@@ -249,20 +206,9 @@ class SplitNest:
                                       egg_detections=item.get('egg_detections'),
                                       texture_threshold=texture_threshold):
                 events.append(event if ' moved to ' in event else zone.capitalize() + ': ' + event)
-            hen = nest.state['hen']
-            if nest.obscured_visit is None or hen is None:
+            if nest.state['hen'] is None:
+                nest.obscured_visit = False
                 nest.shared_visit = False
-            if nest.obscured_visit is not None and (hen is None or (
-                    not nest.shared_visit and not recent_recognition(nest, observed_at))):
-                nest.obscured_visit = None
-            if observed_at is not None and label not in ('unknown', 'no_chicken') and (
-                    label == hen or (hen in (None, 'unknown') and nest.candidate == label)):
-                # A retry round may use an earlier frame for this identity.
-                recognized_at = (datetime.strptime(source_frame['id'][:23], '%Y%m%dT%H%M%S_%fZ')
-                                 if zone_evidence is not None and source_frame is not None else observed_at)
-                nest.last_recognized = (label, recognized_at)
-            elif nest.last_recognized is not None and nest.last_recognized[0] not in (hen, nest.candidate):
-                nest.last_recognized = None
         states = {zone: nest.state for zone, nest in regions.items()}
         if not all(valid_state(state) for state in states.values()):
             raise AppError('Invalid split nest decision; no state committed.')

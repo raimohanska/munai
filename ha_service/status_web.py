@@ -82,7 +82,7 @@ def render(snapshot, base='', confirmations=None):
                          'src="{0}" alt="Latest processed nest capture"></a>'.format(escape(source, quote=True)))
         else:
             parts.append('<p class="notice">The image for this observation is unavailable.</p>')
-        raw = without_center_eggs(observation['raw_prediction'])
+        raw = without_center_eggs(observation.get('frame_prediction', observation['raw_prediction']))
         # Whole-box raw status historically calls its label "occupant".
         if 'zones' not in raw:
             raw = dict(raw, label=raw.get('occupant'))

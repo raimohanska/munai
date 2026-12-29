@@ -165,6 +165,22 @@ def changed_textured_body(view, empty_comparisons, exclusions, options):
     return 0
 
 
+def clipped_fragment(result, split, zone):
+    """Reject sparse, truncated samples before scoring any identity."""
+    if not result.get('box'):
+        return False
+    x, y, w, h = result['box']
+    width, height = measurement_size(split)
+    # Ignore artificial edges introduced by the divider crop.
+    if split == 'vertical':
+        clipped = (min(y, height-y-h) <= 1 or (zone == 'left' and x <= 1)
+                   or (zone == 'right' and width-x-w <= 1))
+    else:
+        clipped = (min(x, width-x-w) <= 1 or (zone == 'top' and y <= 1)
+                   or (zone == 'bottom' and height-y-h <= 1))
+    return clipped and result['area'] < .20 * width * height
+
+
 def predict(path, references, options):
     split = options['box_split']
     image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
@@ -228,6 +244,10 @@ def predict(path, references, options):
             result = measure(view, options['chicken_area'], options['texture_threshold'],
                              references.background_mask, measurement_size(split),
                              feather_detector=detector)
+            if clipped_fragment(result, split, zone):
+                item.update(label='unknown', presence_diagnostic='clipped_fragment')
+                zones[zone] = item
+                continue
             decision = identify(result, references, options['max_distance'], options['min_margin'])
             if (decision['label'] == 'unknown' and decision['distance'] is not None
                     and decision['distance'] <= options['max_distance']):

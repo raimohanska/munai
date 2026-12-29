@@ -17,6 +17,8 @@ MAX_TRACKS = 32
 CONFIRM = 3
 # Disturbed straw can delay a decision, but cannot preserve a shell forever.
 BARE_VIEWS = 10
+# After a clipped shell slips entirely out of view, allow it to roll back.
+EDGE_VIEWS = 240
 BASELINE_SIZE = (80, 90)
 TEXTURE_RADIUS = 3
 
@@ -47,7 +49,8 @@ def valid_tracker(value):
     fields = {'id', 'ellipse', 'brightness', 'hits', 'absent', 'status', 'counted'}
     for track in value['tracks']:
         if (not isinstance(track, dict) or not fields <= track.keys() <= fields | {
-                'shell_profile', 'check_bedding', 'fragment', 'wall_hits', 'bare_views'}
+                'shell_profile', 'check_bedding', 'fragment', 'wall_hits', 'bare_views', 'edge_views'}
+                or type(track.get('edge_views', 0)) is not int or not 0 <= track.get('edge_views', 0) <= EDGE_VIEWS
                 or type(track.get('bare_views', 0)) is not int or not 0 <= track.get('bare_views', 0) < BARE_VIEWS
                 or type(track.get('wall_hits', 0)) is not int or not 0 <= track.get('wall_hits', 0) < CONFIRM
                 or ('check_bedding' in track and type(track['check_bedding']) is not bool)):
@@ -138,14 +141,14 @@ def detected_appearance(image, ellipse, threshold, deviations=None, smooth=None)
     return shell_appearance(image[shell], deviations[shell]) if shell.any() else None
 
 
-def matches_shell(track, brightness, profile, relaxed=False):
+def matches_shell(track, brightness, profile, relaxed=False, clipped=False):
     known = track.get('shell_profile')
     if known is None:
         # Old state can learn on the next strict match. Brightness alone is
         # not enough to claim a distant partial patch of bedding as this egg.
         return not relaxed and abs(brightness - track['brightness']) <= 35
     return (abs(brightness - track['brightness']) <= (22 if relaxed else 35)
-            and profile[0] <= known[0] + 12 and profile[1] <= known[1] + 3)
+            and profile[0] <= known[0] + (18 if clipped else 12) and profile[1] <= known[1] + 3)
 
 
 def probe(image, smooth, track):
@@ -302,6 +305,32 @@ def relocated_shell(image, deviations, smooth, track, reserved, whole_partition,
     return False
 
 
+def edge_remnant(image, deviations, smooth, track, reserved, changed):
+    """Only retain an existing egg on new, compact shell support at a border."""
+    if 'shell_profile' not in track:
+        return False
+    axes = track['ellipse'][1]
+    expected = math.pi * axes[0] * axes[1] / 4
+    mask = smooth & ~reserved & (np.abs(image.astype(np.float32) - track['brightness']) <= 45)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if min(x, y, image.shape[1]-x-w, image.shape[0]-y-h) != 0:
+            continue
+        if (not .06 * expected <= area <= expected or min(w, h) < 6
+                or not .45 * min(axes) <= max(w, h) <= 1.3 * max(axes) or area < .5*w*h):
+            continue
+        patch = np.s_[y:y+h, x:x+w]
+        component = labels[patch] == i
+        if np.count_nonzero(component & changed[patch]) < .35 * area:
+            continue
+        _, profile = shell_appearance(image[patch][component], deviations[patch][component])
+        if profile[0] <= track['shell_profile'][0] + 8 and profile[1] <= track['shell_profile'][1] + 2:
+            reserved[patch] |= component
+            return True
+    return False
+
+
 def continuous_wall(smooth, ellipse):
     """A remembered edge arc is suspect only if smooth material extends past both tips."""
     axis = wall_axis(ellipse, smooth.shape[::-1])
@@ -369,8 +398,10 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
                 prior, prior_axes, unused = track['ellipse']
                 distance = math.hypot(center[0] - prior[0], center[1] - prior[1])
                 ratio = (axes[0] * axes[1]) / (prior_axes[0] * prior_axes[1])
+                x, y = center
+                near_edge = min(x, y, image.shape[1]-x, image.shape[0]-y) <= .75 * max(axes)
                 if ((whole_partition or distance <= relocation_radius(track)) and .65 <= ratio <= 1.55
-                        and matches_shell(track, brightness, profile)):
+                        and matches_shell(track, brightness, profile, clipped=near_edge)):
                     distant.append((distance, i, j))
         for unused, i, j in sorted(distant):
             if i not in matched and j not in used:
@@ -392,6 +423,10 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
                 if i not in matched and relocated_shell(image, deviations, smooth, tracks[i], reserved,
                                                         whole_partition, changed):
                     statuses[i] = 'obstructed'
+                elif i not in matched and whole_partition and edge_remnant(
+                        image, deviations, smooth, tracks[i], reserved, changed):
+                    tracks[i]['edge_views'] = EDGE_VIEWS
+                    statuses[i] = 'obstructed'
                 elif i not in matched and (statuses[i] == 'sparse' or
                         (tracks[i].get('check_bedding') and
                          bedding_disturbed(baseline, current, image.shape, tracks[i]))):
@@ -403,6 +438,11 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
         # A clear, textured shell location with no local or relocated shell
         # eventually outweighs changed bedding. Do not invent a pickup time.
         if i in missing and i not in matched and statuses[i] != 'obstructed':
+            if track.get('edge_views'):
+                track['edge_views'] -= 1
+                track.update(absent=0, status='uncertain')
+                kept.append(track)
+                continue
             if statuses[i] == 'sparse':
                 statuses[i] = 'uncertain'
             if bare_views + 1 >= BARE_VIEWS:
@@ -424,6 +464,7 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
             track['wall_hits'] = wall_hits + 1
         if i in matched:
             detection = detections[matched[i]]
+            track.pop('edge_views', None)
             track.pop('check_bedding', None)
             track.pop('fragment', None)
             track.update(ellipse=detection['ellipse'], hits=min(CONFIRM, track['hits'] + 1),

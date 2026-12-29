@@ -34,7 +34,7 @@ def inventory(store):
 
 
 def state_summary(raw):
-    """Only this frame: spatially ordered labels and one raw frame egg count."""
+    """Use visible side counts when there is no reliable whole-frame total."""
     def name(item):
         value = item.get('label', item.get('occupant'))
         if item.get('obscured') or value in (None, 'unknown', 'obscured', 'unavailable'):
@@ -49,10 +49,19 @@ def state_summary(raw):
         summary = name(raw)
     def obscured(item):
         return item.get('obscured') or item.get('label', item.get('occupant')) == 'obscured'
-    if obscured(raw) or any(obscured(item) for item in (zones or {}).values()):
-        return summary
     eggs = raw.get('egg_count')
-    if type(eggs) is not int or eggs < 0:
+    if (obscured(raw) or any(obscured(item) for item in (zones or {}).values())
+            or type(eggs) is not int or eggs < 0):
+        if zones:
+            parts = []
+            for zone in order:
+                item = zones.get(zone, {})
+                label = name(item)
+                n = item.get('egg_count')
+                if zone != 'center' and label == 'empty' and type(n) is int and n >= 0:
+                    label += ' ({} egg{})'.format(n, '' if n == 1 else 's')
+                parts.append(label)
+            return ' | '.join(parts)
         return summary
     return '{} ({} egg{})'.format(summary, eggs, '' if eggs == 1 else 's')
 
@@ -64,7 +73,8 @@ def prediction(store, stamp):
             result = json.loads(store.read('results', stamp + '.json').decode('utf-8'))
         if result.get('timestamp') != stamp or not isinstance(result.get('raw_prediction'), dict):
             return None
-        return result['raw_prediction']
+        raw = result.get('frame_prediction', result['raw_prediction'])
+        return raw if isinstance(raw, dict) else None
     except (OSError, ValueError, TypeError, AttributeError, AppError):
         return None
 

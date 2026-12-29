@@ -42,10 +42,12 @@ class SplitMQTTTests(unittest.TestCase):
         publisher = MQTT(validate({}))
         publisher.send = Mock()
         for text, expected in (('Hen_a departed', 'Hen_a departed'), (None, 'No events yet'),
-                               ('Center: Hen_a arrived', 'Hen_a arrived')):
+                               ('Center: Hen_a arrived', 'Hen_a arrived'),
+                               ('Right: 1 egg collected', '1 egg collected'),
+                               ('Left: Hen_a moved to center', 'Hen_a moved to center')):
             publisher.publish_event(text)
             publisher.send.assert_called_with(publisher.base + '/latest_event', expected, True)
-        self.assertEqual(publisher.send.call_count, 3)
+        self.assertEqual(publisher.send.call_count, 5)
 
     def test_zone_discovery_and_payload(self):
         publisher = MQTT(validate({'box_split': 'vertical'}))

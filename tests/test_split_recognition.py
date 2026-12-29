@@ -215,6 +215,16 @@ class SplitRecognitionTests(unittest.TestCase):
         self.assertTrue(result['zones']['right']['obscured'])
         self.assertNotEqual(result['zones']['center']['label'], 'no_chicken')
 
+    def test_clipped_sample_cannot_supply_identity_or_block_other_nest_count(self):
+        presence = {'ambiguous': False, 'center_present': False, 'bodies': [{'zone': 'left'}]}
+        with patch.object(split, 'detect', return_value=presence), \
+                patch.object(split, 'measure', return_value={'area': 18000, 'box': [40, 260, 210, 100]}), \
+                patch.object(split, 'identify') as identify:
+            result = split.predict(self.fixtures / 'synthetic_empty_1.jpg', self.refs, self.options)
+        identify.assert_not_called()
+        self.assertEqual(result['zones']['left']['label'], 'unknown')
+        self.assertEqual(result['zones']['right']['egg_count'], 0)
+
     def test_consensus_cannot_displace_an_existing_identity_on_other_side(self):
         presence = {'ambiguous': False, 'center_present': False,
                     'bodies': [{'zone': 'left'}, {'zone': 'right'}]}

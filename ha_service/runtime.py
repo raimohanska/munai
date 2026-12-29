@@ -33,6 +33,13 @@ from .web_time import event_text
 LOG = logging.getLogger('munai')
 
 
+def frame_prediction(prediction):
+    raw = {'occupant': occupant(prediction), 'egg_count': prediction['egg_count']}
+    if 'zones' in prediction:
+        raw.update(zones=prediction['zones'], ambiguous=prediction['ambiguous'])
+    return raw
+
+
 def next_deadline(previous, now, interval):
     next_time = previous + interval
     return next_time if next_time > now else now + interval
@@ -246,8 +253,14 @@ class Runtime:
                 prediction = self.predict(source, references)
                 frame = self.journal.save_frame(source, prediction, stamp=stamp)
                 selection.add(prediction, frame)
-                latest.update(stamp=stamp, image=source.read_bytes())
-                self.photos.save(source, stamp, prediction)
+                # Only the last shot commits a nest observation. Pair earlier
+                # retained JPEGs with their own interpretation, never a vote.
+                if latest.get('saved'):
+                    previous = latest['stamp']
+                    atomic_json(self.store.root / 'results' / (previous + '.json'),
+                                dict(timestamp=previous, retry_only=True, raw_prediction=latest['raw']))
+                latest.update(stamp=stamp, image=source.read_bytes(), raw=frame_prediction(prediction),
+                              saved=self.photos.save(source, stamp, prediction))
 
             for unused in range(MAX_EXTRA_SHOTS + 1):
                 remaining = deadline - time.monotonic()
@@ -268,9 +281,9 @@ class Runtime:
                 raise AppError('Capture did not complete; check the camera and overlap lock.')
             prediction, evidence, zone_evidence = selection.result()
             self.observe(latest['stamp'], prediction, evidence, image=latest['image'],
-                         zone_evidence=zone_evidence)
+                         zone_evidence=zone_evidence, frame_raw=latest['raw'])
 
-    def observe(self, stamp, prediction, evidence=None, image=None, zone_evidence=None):
+    def observe(self, stamp, prediction, evidence=None, image=None, zone_evidence=None, frame_raw=None):
         """Commit and publish the same confirmed state for a successful prediction."""
         if image is not None and len(image) > MAX_FILE_BYTES:
             raise AppError('Image exceeds 8 MiB; lower the camera resolution.')
@@ -308,8 +321,9 @@ class Runtime:
         state = self.nest.snapshot()
         observation = dict(state, timestamp=stamp,
                            distance=prediction['distance'], margin=prediction['margin'],
-                            raw_prediction={'occupant': occupant(prediction),
-                                             'egg_count': prediction['egg_count']})
+                           raw_prediction=frame_prediction(prediction))
+        if frame_raw is not None and frame_raw != observation['raw_prediction']:
+            observation['frame_prediction'] = frame_raw
         def public_tracking(nest):
             tracking = nest.state.get('egg_tracking')
             return None if tracking is None else {k: v for k, v in tracking.items() if k != 'relocation_baseline'}
@@ -317,9 +331,6 @@ class Runtime:
         observation['egg_tracking'] = ({zone: public_tracking(nest)
                                         for zone, nest in self.nest.regions.items() if zone != 'center'}
                                        if 'zones' in prediction else public_tracking(self.nest))
-        if 'zones' in prediction:
-            observation['raw_prediction']['zones'] = prediction['zones']
-            observation['raw_prediction']['ambiguous'] = prediction['ambiguous']
         atomic_json(self.store.root / 'results' / (stamp + '.json'), observation)
         with self.web_lock:
             # Retain two bounded full frames, independent of optional photo storage

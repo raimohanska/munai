@@ -38,6 +38,20 @@ class TrackerImages:
 
 
 class TrackerTests(TrackerImages, unittest.TestCase):
+    def test_roll_beyond_edge_then_return_reuses_one_confirmed_track(self):
+        value = egg_tracker.pause(self.known())
+        clipped = nest([(310, -17)])
+        value, count = egg_tracker.advance(value, clipped, [], whole_partition=True)
+        self.assertEqual(count, 1)
+        value, count = self.advance(egg_tracker.pause(value), nest(), 12, [])
+        self.assertEqual(count, 1)
+        returned = nest([(390, 240)])
+        value, count = egg_tracker.advance(value, returned, self.detect(returned), whole_partition=True)
+        self.assertEqual(count, 1)
+        self.assertEqual([t['id'] for t in value['tracks']], [1])
+        self.assertEqual(value['tracks'][0]['status'], 'visible')
+        self.assertEqual(self.advance(value, nest(), 3)[1], 0)
+
     def test_reviewed_wall_rejects_matching_arc_but_keeps_changed_shell_and_reference_egg(self):
         reference = nest([(200, 180)])
         reference[:, -56:] = 90
