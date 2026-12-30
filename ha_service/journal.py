@@ -31,7 +31,7 @@ def valid_evidence(value):
     for key in ('visit', 'pending'):
         if not valid_groups(value[key]):
             return False
-    return (isinstance(value['outbox'], list) and len(value['outbox']) <= 2
+    return (isinstance(value['outbox'], list) and len(value['outbox']) <= 32
             and all(valid_entry(entry) for entry in value['outbox']))
 
 

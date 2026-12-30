@@ -404,6 +404,27 @@ class SplitJournalTests(unittest.TestCase):
         self.shots(n=5, left=observation(eggs=2))
         self.assertEqual(self.nest.daily_snapshot()['counts']['hen_b'], 1)
 
+    def test_shared_visit_matches_distinct_hens_to_net_increase(self):
+        self.shots(left=observation(eggs=1))
+        for label in ('hen_a', 'hen_b', 'hen_a', 'hen_c'):
+            self.shots(left=observation(label))
+            self.shot(left=observation('unknown', eggs=None, obscured=True))
+        self.shots(n=5, left=observation(eggs=4))
+        self.shots(n=5, left=observation(eggs=4))
+        self.assertEqual(self.nest.daily_snapshot()['counts'],
+                         {'unknown': 0, 'hen_a': 1, 'hen_b': 1, 'hen_c': 1})
+        self.assertCountEqual([e['text'] for e in self.entries() if e['text'].endswith(' laid an Egg')],
+                              ['Left: Hen_a laid an Egg', 'Left: Hen_b laid an Egg', 'Left: Hen_c laid an Egg'])
+
+    def test_delayed_pair_ignores_single_unconfirmed_guess(self):
+        self.shots()
+        self.shots(left=observation('hen_a'))
+        self.shot(left=observation('hen_c'))
+        self.shots(left=observation('hen_b'))
+        self.shots(n=5)
+        self.shots(left=observation(eggs=2))
+        self.assertEqual(self.nest.daily_snapshot()['counts'], {'unknown': 0, 'hen_a': 1, 'hen_b': 1})
+
     def test_one_vote_lead_wins_after_delayed_count(self):
         self.shots()
         self.shots(n=4, left=observation('hen_a'))

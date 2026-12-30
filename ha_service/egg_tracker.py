@@ -383,8 +383,12 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
     smooth = deviations < threshold if deviations is not None else None
     statuses = {i: probe(image, smooth, tracks[i]) for i in unmatched}
     missing = [i for i, status in statuses.items() if status in ('absent', 'sparse')]
+    # A new smooth background can make the old site uncertain even though
+    # probe found no matching shell. Allow a short, appearance-matched roll
+    # into a strict detection, without treating uncertainty as removal.
+    movable = missing + [i for i in unmatched if statuses[i] == 'uncertain']
     distant = []
-    if missing:
+    if movable:
         for j, detection in enumerate(detections):
             if j in used:
                 continue
@@ -393,15 +397,17 @@ def advance(value, image, detections, previous_count=None, threshold=8, whole_pa
                 continue
             brightness, profile = appearance
             center, axes, unused = detection['ellipse']
-            for i in missing:
+            for i in movable:
                 track = tracks[i]
                 prior, prior_axes, unused = track['ellipse']
                 distance = math.hypot(center[0] - prior[0], center[1] - prior[1])
                 ratio = (axes[0] * axes[1]) / (prior_axes[0] * prior_axes[1])
                 x, y = center
                 near_edge = min(x, y, image.shape[1]-x, image.shape[0]-y) <= .75 * max(axes)
-                if ((whole_partition or distance <= relocation_radius(track)) and .65 <= ratio <= 1.55
-                        and matches_shell(track, brightness, profile, clipped=near_edge)):
+                uncertain = statuses[i] == 'uncertain'
+                if ((whole_partition and not uncertain or distance <= relocation_radius(track))
+                        and .65 <= ratio <= 1.55 and matches_shell(
+                            track, brightness, profile, relaxed=uncertain, clipped=near_edge)):
                     distant.append((distance, i, j))
         for unused, i, j in sorted(distant):
             if i not in matched and j not in used:

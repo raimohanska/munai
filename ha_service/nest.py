@@ -56,7 +56,11 @@ STATE_KEYS = {'version', 'hen', 'eggs', 'baseline', 'latest_event', 'confirmed',
 def valid_state(state):
     """Validate region snapshots too, before replaying a split transaction."""
     return (isinstance(state, dict)
-            and ((set(state) in (STATE_KEYS, STATE_KEYS | {'solo_counts'}) and state['version'] == 6
+            and ((STATE_KEYS <= state.keys() <= STATE_KEYS | {'solo_counts', 'visit_hens'} and state['version'] == 6
+                  and isinstance(state.get('visit_hens', []), list)
+                  and len(state.get('visit_hens', [])) <= egg_tracker.MAX_TRACKS + 1
+                  and all(valid_hen(h) and h != 'unknown' for h in state.get('visit_hens', []))
+                  and len(set(state.get('visit_hens', []))) == len(state.get('visit_hens', []))
                   and isinstance(state.get('solo_counts', {}), dict)
                   and all(valid_hen(k) and k != 'unknown' and type(v) is int and v > 0
                           for k, v in state.get('solo_counts', {}).items())
@@ -103,7 +107,7 @@ class NestState:
         self.state = initial_state()
         if self.path.exists():
             try:
-                if not self.path.is_file() or self.path.stat().st_size > 65536:
+                if not self.path.is_file() or self.path.stat().st_size > 262144:
                     raise ValueError()
                 state = json.loads(self.path.read_text())
                 legacy_keys = {'version', 'hen', 'eggs', 'baseline', 'latest_event'}
@@ -154,6 +158,8 @@ class NestState:
         day = self.today().isoformat()
         if daily['date'] is not None and day < daily['date']:
             raise AppError('Local date moved backwards; check service timezone and clock before counting eggs.')
+        if day != daily['date']:
+            state.pop('visit_hens', None)
         counts = {hen: n if day == daily['date'] else 0
                   for hen, n in daily['counts'].items()}
         for hen in identities:
@@ -189,6 +195,8 @@ class NestState:
         if not pause:
             self.reset_confirmation()
         state = copy.deepcopy(self.state)
+        if not pause:
+            state.pop('visit_hens', None)
         state['egg_tracking'] = egg_tracker.pause(state.get('egg_tracking'))
         state.update(baseline=None, pending_hen=None, pending_baseline=None, pending_settled=False)
         state['journal']['baseline'] = []
@@ -287,6 +295,7 @@ class NestState:
                 if hen is not None and hen != 'unknown':
                     events.append(hen.capitalize() + ' left')
                 if hen is None:
+                    state.pop('visit_hens', None)
                     # An unsettled post-visit count is not a safe new baseline.
                     state['baseline'] = (state['eggs'] if state['pending_hen'] is None or state['pending_settled']
                                          else None)
@@ -303,10 +312,19 @@ class NestState:
                     # Movement through an obscured area cannot establish a safe
                     # before-visit count for the destination nest.
                     state['baseline'] = None
+                    state.pop('visit_hens', None)
+                elif self.zone not in (None, 'center') and target != 'unknown':
+                    # Remember distinct confirmed visitors, not individual
+                    # predictions. Keep one extra to disqualify an overflow.
+                    visitors = state.get('visit_hens', [])
+                    if ((visitors or state['baseline'] is not None) and target not in visitors
+                            and len(visitors) <= egg_tracker.MAX_TRACKS):
+                        state['visit_hens'] = visitors + [target]
                 events.append(arrival_event or target.capitalize() + ' arrived')
             elif target != 'no_chicken' and arrival_event is not None:
                 # Reconcile duplicate known positions persisted by an older app.
                 state['baseline'] = None
+                state.pop('visit_hens', None)
                 events.append(arrival_event)
 
         if count_allowed and label == 'no_chicken' and state['hen'] is None and egg_streak >= EGG_FRAMES:
@@ -328,15 +346,29 @@ class NestState:
                     events.append(event)
             # Count every confirmed increase exactly once, even without an
             # attributable visit. First-observed eggs have no known identity.
-            if increase > 0:
+            visitors = state.get('visit_hens', [])
+            if (1 < increase <= egg_tracker.MAX_TRACKS and increase == len(visitors)
+                    and state['pending_hen'] is not None):
+                # Resolve a shared visit only on an exact match. Each hen
+                # receives one egg and its own journal entry.
+                events = [event for event in events if not event.endswith((' laid an Egg', ' left'))]
+                counts = state['daily_eggs']['counts']
+                for visitor in visitors:
+                    counts[visitor] = counts.get(visitor, 0) + 1
+                    events.append(visitor.capitalize() + ' laid an Egg')
+                state['pending_baseline'] = None
+            elif increase > 0:
                 identity = laying_hen or 'unknown'
                 # A handoff can invalidate the identity baseline without
                 # invalidating spatial evidence of an additional egg.
-                if (tracking is not None and laying_hen is None and state['pending_hen'] is not None
+                if (tracking is not None and laying_hen is None and (state['pending_hen'] is not None
+                        or self.zone in ('left', 'right', 'top', 'bottom'))
                         and state['eggs'] is not None):
                     events.append('Unknown laid an Egg')
                 counts = state['daily_eggs']['counts']
                 counts[identity] = counts.get(identity, 0) + increase
+            if increase > 0 or (state['eggs'] is not None and eggs < state['eggs']):
+                state.pop('visit_hens', None)
             for track in new_tracks:
                 track['counted'] = True
             if tracking is not None and tracking.get('baseline_pending'):

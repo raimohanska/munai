@@ -84,7 +84,7 @@ class SplitNest:
         if not self.transition_path.exists():
             return
         try:
-            if self.transition_path.stat().st_size > 262144:
+            if self.transition_path.stat().st_size > 3 * 262144:
                 raise ValueError()
             saved = json.loads(self.transition_path.read_text())
             if (not isinstance(saved, dict) or set(saved) != {'layout', 'regions'}
@@ -155,6 +155,7 @@ class SplitNest:
             source = regions[origin]
             source.obscured_visit = False
             source.state.pop('solo_counts', None)
+            source.state.pop('visit_hens', None)
             source.shared_visit = False
             source.state.update(hen=None, confirmed=False, baseline=None,
                                 pending_hen=None, pending_baseline=None, pending_settled=False)

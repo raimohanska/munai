@@ -475,6 +475,19 @@ class NestTrackerTests(TrackerImages, unittest.TestCase):
 
 
 class RealCropTests(unittest.TestCase):
+    def test_small_shell_rolls_then_touching_pair_and_pickup(self):
+        root = Path(__file__).parent / 'fixtures' / 'egg_tracking'
+        with tempfile.TemporaryDirectory(dir='/tmp/opencode') as folder:
+            state = NestState(Path(folder), zone='left', layout='vertical', count_initial_eggs=False)
+            for name, count in [('removed', 0), ('single', 1), ('rolled', 1), ('pair', 2), ('removed', 0)]:
+                image = cv2.imread(str(root / ('small_' + name + '.png')), 0)
+                detections = detect_eggs(image, size=image.shape[::-1])
+                self.assertEqual(len(detections), count, name)
+                for _ in range(6):
+                    state.observe('no_chicken', count, egg_image=image, egg_detections=detections)
+                self.assertEqual(state.snapshot()['egg_count'], count, name)
+            self.assertEqual(state.daily_snapshot()['counts']['unknown'], 2)
+
     def test_bare_straw_then_new_shell_after_identity_change_and_pickup(self):
         root = Path(__file__).parent / 'fixtures' / 'egg_tracking'
         with tempfile.TemporaryDirectory(dir='/tmp/opencode') as folder:
@@ -648,7 +661,8 @@ class SplitTrackerTests(unittest.TestCase):
             self.assertEqual(state.snapshot()['zones']['left']['egg_count'], 1)
             self.assertEqual(shots(nest([(250, 80)])), [])
             self.assertEqual(state.regions['left'].state['egg_tracking']['tracks'][0]['id'], original)
-            self.assertEqual(shots(nest([(390, 80)])), ['Left: 1 egg collected'])
+            self.assertEqual(shots(nest([(390, 80)])),
+                             ['Left: 1 egg collected', 'Right: Unknown laid an Egg'])
             self.assertEqual(state.snapshot()['zones']['left']['egg_count'], 0)
             self.assertEqual(state.snapshot()['zones']['right']['egg_count'], 1)
 

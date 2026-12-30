@@ -492,7 +492,10 @@ divider occupancy or ambiguous whole-frame presence blocks both sides. The cente
 is presence-only and never contributes an egg count or laying event. The two
 non-overlapping side counts are summed; any hen can earn eggs from either side
 through that side's confirmed visit and subsequent egg increase. Uncertain
-attribution counts as unknown, not a guessed identity.
+attribution counts as unknown, not a guessed identity. From 0.1.78, if a
+single unresolved side visit has multiple distinct confirmed hens and the
+confirmed increase equals their number, each receives one egg. Repeated
+sightings count once. Previously counted eggs do not enter this comparison.
 Uncountable shots do not enter egg-confirmation evidence. Clear presence
 observations can still confirm departure while egg counting is frozen; a later
 clean stable count may confirm a pending egg. Failed captures and restarts remain

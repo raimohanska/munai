@@ -120,11 +120,35 @@ def wall_match(gray, ellipse, background, brightness=None):
 def detect_eggs(gray, texture_threshold=8, min_area=950, max_area=3500, size=(640, 360), background=None):
     """Find smooth, convex, egg-sized ellipses; never use nest position."""
     gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
-    width, height = size
     pixels = gray.astype(np.float32)
     mean = cv2.blur(pixels, (7, 7))
     std = np.sqrt(np.maximum(0, cv2.blur(pixels * pixels, (7, 7)) - mean * mean))
-    smooth = (std < texture_threshold).astype(np.uint8) * 255
+    strict = std < texture_threshold
+    detections = shell_candidates(gray, strict, min_area, max_area, background)
+    # Straw lines and contact shadows erode the smooth outline of a small
+    # shell. Refit with a more permissive perimeter, but require a smooth
+    # interior at the original threshold. Never replace a strict detection.
+    for candidate in shell_candidates(gray, std < 1.5 * texture_threshold, min_area, max_area, background):
+        if candidate['partial']:
+            continue
+        (cx, cy), axes, angle = candidate['ellipse']
+        if any(math.hypot(cx - x, cy - y) < .5 * (min(axes) + min(other))
+               for (x, y), other, _ in (d['ellipse'] for d in detections)):
+            continue
+        x, y, w, h = candidate['box']
+        core = np.zeros((h, w), np.uint8)
+        cv2.ellipse(core, ((cx-x, cy-y), tuple(a * .82 for a in axes), angle), 1, -1)
+        fraction = float(np.mean(strict[y:y+h, x:x+w][core != 0]))
+        if fraction >= .80 and np.median(std[y:y+h, x:x+w][core != 0]) <= .60 * texture_threshold:
+            candidate['smooth_fraction'] = fraction
+            detections.append(candidate)
+    return sorted(detections, key=lambda item: item['box'])
+
+
+def shell_candidates(gray, smooth, min_area, max_area, background):
+    height, width = gray.shape
+    size = (width, height)
+    smooth = smooth.astype(np.uint8) * 255
     smooth = cv2.morphologyEx(smooth, cv2.MORPH_OPEN,
                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
     padded_smooth = cv2.copyMakeBorder(smooth, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
@@ -194,7 +218,7 @@ def detect_eggs(gray, texture_threshold=8, min_area=950, max_area=3500, size=(64
                 detections.append({'box': [int(v) for v in cv2.boundingRect(piece)],
                                    'ellipse': ellipse, 'area': float(area),
                                    'partial': clipped, 'smooth_fraction': smooth_fraction})
-    return sorted(detections, key=lambda item: item['box'])
+    return detections
 
 
 def count_image(path, exclusions, chicken_area=4500, texture_threshold=8,

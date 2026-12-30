@@ -9,6 +9,13 @@
   use only `local-data/production/references/` for production corrections.
   The cleanup itself changes no HA runtime behavior.
 
+## 0.1.78
+
+- Recover small and touching eggs with smooth interiors and follow short
+  movements over changed bedding. Log new split eggs even without a visitor.
+- Credit one egg per distinct confirmed visitor when a shared side visit
+  produces a matching increase, with individual journal entries.
+
 ## 0.1.77
 
 - Keep split visit baselines through obstructed views. Retain a confirmed egg
