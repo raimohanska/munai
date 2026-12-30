@@ -1,14 +1,5 @@
 # Changelog
 
-## Unreleased — developer cleanup
-
-- Remove the obsolete standalone Pi/cron MQTT runner, its dependency file,
-  local layout/import/batch-review tools, and their dedicated tests and guides.
-  Keep HA's shared capture/recognition modules and split-specific diagnostics.
-- Document the old root-level references folder as a non-production archive;
-  use only `local-data/production/references/` for production corrections.
-  The cleanup itself changes no HA runtime behavior.
-
 ## 0.1.78
 
 - Recover small and touching eggs with smooth interiors and follow short
